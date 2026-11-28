@@ -110,9 +110,13 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
   editor: {
     onOpen: async (ctx) => {
       if (ctx.doc) { ctx.lines.splice(0, ctx.lines.length, ...groupLines(ctx.lines)); ctx.setLines(ctx.lines); return; }
-      try { const r = await GET('/helpers/labor-advances'); if (r.next_from) ctx.setHeader('period_from', r.next_from); } catch {}
+      try { const r = await GET('/helpers/labor-advances'); if (r.next_from) { ctx.setHeader('period_from', r.next_from); const d = new Date(r.next_from + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 13); ctx.setHeader('period_to', d.toISOString().slice(0, 10)); } } catch {}
     },
-    onHeader: (k, v, ctx) => { if (k === 'period_from' || k === 'period_to') pullAdvances(ctx); },
+    // كشف جديد: آخر يوم في المدة = أول يوم + 13 (مدة 14 يوم) — وبيتحدّث لو غيّرت أول يوم
+    onHeader: (k, v, ctx) => {
+      if (k === 'period_from' && v && !ctx.doc) { const d = new Date(v + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 13); ctx.setHeader('period_to', d.toISOString().slice(0, 10)); }
+      if (k === 'period_from' || k === 'period_to') pullAdvances(ctx);
+    },
     cols: 3, header: [dateF, { k: 'period_from', l: 'مدة الأجور: من تاريخ', t: 'date', req: 1 }, { k: 'period_to', l: 'إلى تاريخ', t: 'date', req: 1 }, { k: 'period_name', l: 'اسم المدة', t: 'text', readonly: true, ph: 'يتولّد تلقائياً عند الحفظ (YYYY/01)' }, { ...notesF, wide: false }],
     tools: [{ label: '⇩ استيراد العمال والسلف من كشوف السلف', run: importAdvanceSheets }],
     lines: { title: 'العاملين', scrollX: true, sortable: true, addLabel: '＋ عامل جديد', blank: () => ({ days: 1, _g: ++gSeq }), groupKey: gKey,
