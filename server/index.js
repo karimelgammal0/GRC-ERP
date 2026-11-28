@@ -39,6 +39,19 @@ try {
   console.error('استيراد التسليمات تعذّر:', e.message);
   try { const { setSetting } = await import('./lib/core.js'); await setSetting('delivery_import_status', JSON.stringify({ errors: [e.message], failed: [] })); } catch { /* مش حرج */ }
 }
+// أذون التسليم من 15/11 كمسودات (غير معتمدة) — مرة واحدة؛ لو فيه إذن اتعذّر بيتعاد في التشغيل الجاي
+try {
+  const { getSetting, setSetting } = await import('./lib/core.js');
+  if (process.env.NO_LISTEN !== '1' && await getSetting('delivery_drafts_v1', '0') !== '1') {
+    const { importDeliveryDrafts } = await import('./lib/delivery-drafts.js');
+    const rep = await importDeliveryDrafts();
+    console.log('مسودات أذون التسليم:', JSON.stringify(rep));
+    if (!rep.errors.length) await setSetting('delivery_drafts_v1', '1');
+    let st = {}; try { st = JSON.parse(await getSetting('delivery_import_status', '') || '{}'); } catch { st = {}; }
+    st.errors = [...(st.errors || []), ...rep.errors]; st.failed = st.failed || [];
+    await setSetting('delivery_import_status', st.errors.length || st.failed.length ? JSON.stringify(st) : '');
+  }
+} catch (e) { console.error('مسودات أذون التسليم تعذّرت:', e.message); }
 
 export const app = express();
 app.set('trust proxy', 1);          // Railway بيمرّر الطلب عبر proxy (للـ IP وSecure)

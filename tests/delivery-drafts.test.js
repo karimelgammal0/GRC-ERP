@@ -1,0 +1,22 @@
+// مسودات أذون التسليم من 15/11: مسودات فقط (مفيش أذون مرحّلة ولا اعتمادات)، بتاريخ كل إذن، وبتتخطى المكرر
+process.env.DATABASE_URL = ''; process.env.PGLITE_MEMORY = '1'; process.env.NO_LISTEN = '1';
+const { all, val, run, insertRow, initSchema } = await import('../server/db.js'); await initSchema();
+const { seedAll } = await import('../server/lib/seed.js'); await seedAll();
+const { importDeliveryDrafts } = await import('../server/lib/delivery-drafts.js');
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
+const prj = async (name) => { const id = await insertRow('projects', { code: 'D' + Math.random().toString(36).slice(2, 6), name }, ['code', 'name']); return id; };
+const pa = await val(`SELECT id FROM projects WHERE name LIKE '%انطونيادس%' LIMIT 1`);
+await insertRow('sites', { code: 'S2793', name: 'المدرسة', project_id: pa }, ['code', 'name', 'project_id']);
+const pt = await prj('التوابل'); await insertRow('sites', { code: 'S8508', name: 'التوابل عام', project_id: pt }, ['code', 'name', 'project_id']); await insertRow('sites', { code: 'S4241', name: 'عمارات التوابل', project_id: pt }, ['code', 'name', 'project_id']);
+await prj('الشلالات');
+const r = await importDeliveryDrafts();
+ok(r.errors.length === 0, 'من غير أخطاء: ' + r.errors.join(' | '));
+ok(r.created === 9, '9 مسودات: ' + r.created);
+const n = Number(await val(`SELECT COUNT(*) FROM doc_drafts WHERE scope='delivery_note|sales.deliveries'`));
+ok(n >= 9, 'المسودات اتسجلت: ' + n);
+ok(Number(await val('SELECT COUNT(*) FROM delivery_notes')) === 0, 'مفيش أذون مرحّلة');
+const d = (await all(`SELECT summary, payload FROM doc_drafts WHERE scope='delivery_note|sales.deliveries' ORDER BY id`));
+ok(d.every((x) => /⚠/.test(x.summary)), 'الرصيد ناقص (مفيش مخزون تام) ومتعلّمة');
+ok(new Set(d.map((x) => JSON.parse(x.payload).date)).size === 5, 'تواريخ الأذون محفوظة');
+const r2 = await importDeliveryDrafts(); ok(r2.created === 0, 'مفيش تكرار');
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
