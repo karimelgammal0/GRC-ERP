@@ -51,7 +51,7 @@ function loginView(msg) {
   const u = h('input', { placeholder: 'اسم المستخدم', autofocus: true }), p = h('input', { type: 'password', placeholder: 'كلمة المرور' }), err = h('div', { style: { color: 'var(--bad)', minHeight: '20px', marginBottom: '8px' } }, msg || '');
   const go = async () => { try { await POST('/login', { username: u.value, password: p.value }); await boot(); } catch (e) { err.textContent = e.message; } };
   p.addEventListener('keydown', (e) => e.key === 'Enter' && go());
-  root.replaceChildren(h('div.login', h('div.box', h('h1', 'نظام تكاليف مصنع GRC'), h('p', 'سجّل الدخول للمتابعة'), h('div.fld', u), h('div.fld', p), err, h('button.btn.primary', { onclick: go }, 'دخول'))));
+  root.replaceChildren(h('div.login', h('div.box', h('h1', 'سيف لمواد البناء GRC'), h('p', 'سجّل الدخول للمتابعة'), h('div.fld', u), h('div.fld', p), err, h('button.btn.primary', { onclick: go }, 'دخول'))));
 }
 function changePassword(force) {
   const f = formGrid([{ k: 'old_password', l: 'كلمة المرور الحالية', t: 'text' }, { k: 'new_password', l: 'كلمة المرور الجديدة (6 أحرف+)', t: 'text' }], {}, 1);

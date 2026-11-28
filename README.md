@@ -1,4 +1,4 @@
-# نظام تكاليف مصنع GRC — على Supabase (Postgres)
+# سيف لمواد البناء GRC — على Supabase (Postgres)
 
 ## التشغيل
 ```
