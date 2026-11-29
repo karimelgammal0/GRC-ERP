@@ -707,3 +707,5 @@ CREATE TABLE IF NOT EXISTS indirect_allocations (
   status TEXT NOT NULL DEFAULT 'draft',          -- draft | approved
   snapshot TEXT, approved_by INTEGER, approved_at TEXT
 );
+
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف الرواتب المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة

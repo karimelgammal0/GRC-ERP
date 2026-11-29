@@ -32,4 +32,13 @@ const pl = (await all('SELECT net FROM payroll_lines WHERE run_id=?', pid))[0];
 ok(Number(pl.net) === Math.round(5000 + 5000 / 30 - 0 + 0.4), 'صافي الراتب متقرّب لأقرب رقم صحيح');
 ok(Number(await val('SELECT net FROM payroll_runs WHERE id=?', pid)) === Number(pl.net), 'إجمالي الكشف = صافي الراتب');
 ok(Math.abs(await bal('payroll', pid)) < 0.005, 'قيد الرواتب متزن بعد التقريب');
+// كشف الرواتب المعتمد بيتقفل، وإعادة الفتح بتسمح بتعديل واحد وبعدها يتقفل تاني
+let locked = false; try { await saveDoc('payroll', { month: '2026-11', date: '2026-11-30', lines: [{ employee_id: e2, base: 5000 }] }, pid, U); } catch { locked = true; }
+ok(locked, 'كشف الرواتب المعتمد مقفول للتعديل');
+const { run } = await import('../server/db.js');
+await run('UPDATE payroll_runs SET reopened=1 WHERE id=?', pid);
+await saveDoc('payroll', { month: '2026-11', date: '2026-11-30', lines: [{ employee_id: e2, base: 5000 }] }, pid, U);
+ok(Number(await val('SELECT reopened FROM payroll_runs WHERE id=?', pid)) === 0, 'بعد حفظ التعديل اتقفل تاني');
+ok(Number(await val('SELECT net FROM payroll_runs WHERE id=?', pid)) === 5000, 'التعديل اتطبّق');
+ok(Math.abs(await bal('payroll', pid)) < 0.005, 'القيد متزن بعد إعادة الاعتماد');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -727,6 +727,8 @@ DOCS.labor_advance = {
 //  كشف الرواتب الشهرية (مع توزيع التكلفة على المشروعات/المراحل)
 // ============================================================
 DOCS.payroll = {
+  locked: (cur) => cur.status === 'posted' && !cur.reopened,
+  relock: async (id) => { await run('UPDATE payroll_runs SET reopened=0 WHERE id=?', id); },
   table: 'payroll_runs', lines: 'payroll_lines', fk: 'run_id', seq: 'payroll',
   cols: ['month', 'date', 'notes'], lineCols: ['employee_id', 'base', 'additions_days', 'additions', 'deductions_days', 'deductions', 'other_additions', 'other_deductions', 'net', 'cost_class', 'notes'],
   blank: (l) => !l.employee_id,
