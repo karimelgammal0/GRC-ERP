@@ -90,6 +90,8 @@ export function docScreen(cfg) {
       const drawLines = () => {
         if (!hasLines) { linesHost.replaceChildren(); return; }
         calcCells = []; const cols = typeof E.lines.cols === 'function' ? E.lines.cols(ctx) : E.lines.cols;
+        // ترتيب يدوي: ▲/▼ جنب كل سطر (لو E.lines.movable) — الترتيب بيتحفظ مع الكشف
+        const moveLine = (i, d) => { const j = i + d; if (j < 0 || j >= st.lines.length) return; [st.lines[i], st.lines[j]] = [st.lines[j], st.lines[i]]; st.sort = null; drawLines(); updateTotals(); };
         const tb = h('tbody');
         // تجميع الأسطر: لو E.lines.groupKey متحدد، الأعمدة اللي عليها merge بتتدمج على أسطر نفس المجموعة (rowspan) وبتتعرض مرة واحدة
         const gk = E.lines.groupKey; let serial = 0, gIdx = 0;
@@ -109,7 +111,9 @@ export function docScreen(cfg) {
             if (c.render) { td.append(c.render(l, ctx, readonly)); return td; }
             const inp = fieldInput({ ...c, blankIfEmpty: true, filter: c.filter ? (x) => c.filter(x, l, ctx) : undefined, readonly: c.readonly || readonly, combo: c.combo ?? (c.t === 'fk' && c.ref === 'materials'), onChange: (v) => { l[c.k] = v; c.onChange?.(v, l, ctx); E.onLine?.(i, c.k, v, ctx); refreshComputed(); updateTotals(); } }, l[c.k]);
             td.append(inp); return td;
-          }), readonly || E.lines.fixed ? null : h('td', h('button.del', { title: 'حذف البند', onclick: () => { E.lines.onDelete?.(l, i, ctx); st.lines.splice(i, 1); if (!st.lines.length) st.lines.push(E.lines.blank?.() || {}); drawLines(); updateTotals(); } }, '×')));
+          }), readonly || !E.lines.movable ? null : h('td.mv', { style: { whiteSpace: 'nowrap' } },
+            h('button.btn.sm', { title: 'تحريك لأعلى', disabled: i === 0, onclick: () => moveLine(i, -1) }, '▲'), h('button.btn.sm', { title: 'تحريك لأسفل', disabled: i === st.lines.length - 1, onclick: () => moveLine(i, 1) }, '▼')),
+          readonly || E.lines.fixed ? null : h('td', h('button.del', { title: 'حذف البند', onclick: () => { E.lines.onDelete?.(l, i, ctx); st.lines.splice(i, 1); if (!st.lines.length) st.lines.push(E.lines.blank?.() || {}); drawLines(); updateTotals(); } }, '×')));
           tb.append(tr);
         });
         // ترتيب الأسطر بالضغط على عنوان العمود (لو E.lines.sortable). الأسطر المجمّعة لنفس العامل بتتنقل مع بعض وبتترتب بقيمة أول سطر
@@ -123,7 +127,7 @@ export function docScreen(cfg) {
         const sortable = (c) => E.lines.sortable && c.l && !c.serial && (!c.render || c.sortVal);
         const tbl = h('table.lines' + (E.lines.center ? '.ctr' : ''), h('thead', h('tr', cols.map((c) => (sortable(c)
           ? h('th.sortable', { title: 'اضغط للترتيب', onclick: () => sortBy(c) }, c.l, st.sort?.c === c.l ? (st.sort.dir === 1 ? ' ▲' : ' ▼') : '')
-          : h('th', c.l))), readonly || E.lines.fixed ? null : h('th'))), tb);
+          : h('th', c.l))), readonly || !E.lines.movable ? null : h('th', 'ترتيب'), readonly || E.lines.fixed ? null : h('th'))), tb);
         linesHost.replaceChildren(E.lines.scrollX ? h('div.lines-scroll', tbl) : tbl,
           readonly || E.lines.fixed ? null : h('div.actions', h('button.btn.sm', { onclick: () => { st.lines.push(E.lines.blank?.() || {}); drawLines(); } }, E.lines.addLabel || '＋ بند'),
             ...(E.tools || []).map((t) => h('button.btn.sm', { onclick: guard(async () => { await t.run(ctx); }) }, t.label))));
