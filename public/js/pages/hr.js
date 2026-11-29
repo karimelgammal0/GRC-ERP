@@ -103,7 +103,7 @@ const printLabor = (doc) => {
       foot: ['الإجمالي', fq(tot.days), fq(tot.ot), fmt(tot.basic), fmt(tot.otv), fmt(tot.wages)] }],
     notes: doc.notes, module: 'hr', by: doc.created_by_name, sign: ['معدّ الكشف', 'مسؤول الموارد البشرية', 'المدير المالي', 'المدير العام'] });
 };
-export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, print: printLabor,
+export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, print: printLabor, printScreenOrder: true,
   type: 'labor_sheet', title: 'يوميات العمالة', noun: 'كشف يومية', newLabel: 'كشف يومية جديد',
   note: 'سجّل العمالة اليومية: كل عامل بأيامه وأجره، ولو اشتغل في أكتر من مرحلة في نفس المدة اضغط ＋ جنب اسمه لإضافة سطر لمرحلة تانية (الاسم والأجر والسلفة والصافي بيتدمجوا). المشروع اختياري، والمراحل المعروضة هي الرئيسية بس. العمالة المباشرة بتتحمّل على مرحلة التصنيع، وغير المباشرة والإدارية على حساباتها بدون مشروع.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'period_name', l: 'المدة' }, { k: 'period_from', l: 'من' }, { k: 'period_to', l: 'إلى' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true }, { k: 'total', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) },
@@ -175,13 +175,24 @@ const rd2 = (x) => Math.round(x * 100) / 100;
 const pAdd = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.additions_days) || 0));
 const pDed = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.deductions_days) || 0));
 const pNet = (l) => Math.round((Number(l.base) || 0) + pAdd(l) - pDed(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0));
-export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true,
+// طباعة كشف الرواتب بنفس ترتيب الجدول على الشاشة (بعد الترتيب بالضغط على عنوان العمود)
+const printPayroll = (doc) => {
+  const ls = doc.lines.filter((l) => l.employee_id); const T = (f) => ls.reduce((a, l) => a + (Number(f(l)) || 0), 0);
+  const gross = T((l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)), ded = T((l) => pDed(l) + (Number(l.other_deductions) || 0)), netT = T(pNet);
+  printSheet({ title: 'كشف الرواتب الشهرية', no: doc.no, date: doc.date, landscape: true, meta: [['الشهر', doc.month], ['عدد العاملين', fq(ls.length)]],
+    cols: ['م', 'العامل', 'المرتب الأساسي', 'أيام الإضافات', 'قيمة الإضافات', 'أيام الاستقطاعات', 'قيمة الاستقطاعات', 'إضافات أخرى', 'خصومات أخرى', 'الصافي'],
+    rows: ls.map((l, i) => [String(i + 1), nameOf('employees', l.employee_id), fmt(l.base), fq(l.additions_days), fmt(pAdd(l)), fq(l.deductions_days), fmt(pDed(l)), fmt(l.other_additions), fmt(l.other_deductions), fmt(pNet(l), 0)]),
+    foot: ['', 'الإجمالي', fmt(T((l) => l.base)), '', fmt(T(pAdd)), '', fmt(T(pDed)), fmt(T((l) => l.other_additions)), fmt(T((l) => l.other_deductions)), fmt(netT, 0)],
+    totals: [['الإجمالي', fmt(gross)], ['الاستقطاعات', fmt(ded)], ['صافي المستحق', fmt(netT, 0)]],
+    notes: doc.notes, module: 'hr', by: doc.created_by_name, sign: ['معدّ الكشف', 'مسؤول الموارد البشرية', 'المدير المالي', 'المدير العام'] });
+};
+export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print: printPayroll, printScreenOrder: true,
   type: 'payroll', title: 'الرواتب الشهرية', noun: 'كشف رواتب', newLabel: 'كشف شهري جديد',
   note: 'المرتب الشهري للعامل المباشر بيتوزّع على المشروعات والمراحل بنسب (زر «توزيع») — والغير مباشر والإداري بيروحوا لحساباتهم.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'month', l: 'الشهر' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions', l: 'الاستقطاعات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'paid_amount', l: 'المصروف', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   editor: {
     cols: 3, defaults: () => ({ month: today().slice(0, 7), date: today() }), header: [{ k: 'month', l: 'الشهر', t: 'month', req: 1 }, dateF, { ...notesF, wide: false }],
-    lines: { addLabel: '＋ جديد', blank: () => ({ additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0 }), cols: [
+    lines: { sortable: true, addLabel: '＋ جديد', blank: () => ({ additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0 }), cols: [
       { ...empCol, filter: (x) => x.emp_type === 'monthly', onChange: (v, l, ctx) => { const e = byId('employees', v); if (e) { l.base = e.monthly_salary; l.allocations = []; ctx.setLines(ctx.lines); } } },
       { k: 'base', l: 'المرتب الأساسي', t: 'number', w: '120px', readonly: true },
       { k: 'additions_days', blankZero: true, l: 'أيام الإضافات', t: 'number', w: '90px' }, { l: 'قيمة الإضافات', calc: (l) => pAdd(l), fmt: (v) => fmt(v), w: '100px' },
