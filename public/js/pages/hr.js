@@ -199,7 +199,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
       { k: 'deductions_days', blankZero: true, l: 'أيام الاستقطاعات', t: 'number', w: '90px' }, { l: 'قيمة الاستقطاعات', calc: (l) => pDed(l), fmt: (v) => fmt(v), w: '100px' },
       { k: 'other_additions', blankZero: true, l: 'إضافات أخرى', t: 'number', w: '100px' }, { k: 'other_deductions', blankZero: true, l: 'خصومات أخرى', t: 'number', w: '100px' },
       { l: 'الصافي', calc: (l) => pNet(l), fmt: (v) => fmt(v, 0), w: '110px' },
-      { l: 'توزيع التكلفة', sortVal: (l) => allocLabel(l), render: (l, ctx, ro) => {
+      { l: 'توزيع التكلفة', sortVal: (l) => allocLabel(l).textContent, render: (l, ctx, ro) => {
         const box = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } }); const lab = h('span', allocLabel(l)); box.append(lab);
         if (!ro && classOf(l.employee_id) === 'direct') box.append(h('button.btn.sm', { onclick: () => allocModal(l, () => { lab.replaceChildren(allocLabel(l)); }) }, 'توزيع'));
         return box; } }] },
