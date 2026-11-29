@@ -27,7 +27,9 @@ const groupLines = (lines) => {
     ls.forEach((l, i) => { l._g = g; l.rate = ls[0].rate; l.advance = i === 0 ? adv : 0; l.other_additions = i === 0 ? add : 0; l.other_deductions = i === 0 ? ded : 0; out.push(l); }); }
   return out;
 };
-const grpNet = (l, ctx) => Math.round(grpOf(ctx, l).reduce((a, x) => a + lbNet(x), 0) * 100) / 100;
+const grpNet = (l, ctx) => Math.round(grpOf(ctx, l).reduce((a, x) => a + lbNet(x), 0));
+// إجمالي صافي المنصرف = مجموع صافي كل عامل بعد التقريب لأقرب رقم صحيح
+const sumNets = (lines) => { const g = new Map(); lines.forEach((l) => { if (l.employee_id) g.set(l._g ?? `e${l.employee_id}`, (g.get(l._g ?? `e${l.employee_id}`) || 0) + lbNet(l)); }); let t = 0; g.forEach((v) => { t += Math.round(v); }); return t; };
 
 // سلف عمال يومية → عمود «سلفة المدة»: مجموع سلف العامل المصروفة داخل مدة الكشف
 async function pullAdvances(ctx, overwrite = true) {
@@ -86,17 +88,17 @@ const stageTable = (lines) => {
 const printLabor = (doc) => {
   const lines = groupLines(doc.lines.map((l) => ({ ...l }))); const first = new Set(); const grp = {};
   lines.forEach((l) => { (grp[l._g] ||= []).push(l); });
-  const net = (l) => { if (first.has(l._g)) return ''; first.add(l._g); return grp[l._g].reduce((a, x) => a + lbNet(x), 0); };
+  const net = (l) => { if (first.has(l._g)) return ''; first.add(l._g); return Math.round(grp[l._g].reduce((a, x) => a + lbNet(x), 0)); };
   const rows = lines.map((l) => { const n = net(l); return [nameOf('employees', l.employee_id), fq(l.days), fq(l.ot_days), fmt(l.rate), fmt(lbBasic(l)), fmt(lbOt(l)), fmt(lbBasic(l) + lbOt(l)),
-    fmt(l.other_additions), fmt(l.other_deductions), fmt(l.advance), n === '' ? '' : fmt(n), nameOf('projects', l.project_id), nameOf('project_items', l.item_id), l.stage_id ? nameOf('stages', l.stage_id) : INDIRECT]; });
+    fmt(l.other_additions), fmt(l.other_deductions), fmt(l.advance), n === '' ? '' : fmt(n, 0), nameOf('projects', l.project_id), nameOf('project_items', l.item_id), l.stage_id ? nameOf('stages', l.stage_id) : INDIRECT]; });
   const T = (f) => lines.reduce((a, l) => a + (Number(f(l)) || 0), 0); const emps = new Set(lines.map((l) => l.employee_id)).size;
-  const wages = T((l) => lbBasic(l) + lbOt(l)), add = T((l) => l.other_additions), ded = T((l) => l.other_deductions), adv = T((l) => l.advance), netT = T(lbNet);
+  const wages = T((l) => lbBasic(l) + lbOt(l)), add = T((l) => l.other_additions), ded = T((l) => l.other_deductions), adv = T((l) => l.advance), netT = sumNets(lines);
   const { rows: sr, tot } = stageSummary(lines);
   printSheet({ title: 'كشف يومية العمالة', no: doc.no, date: doc.date, landscape: true,
     meta: [['المدة', `${doc.period_from} → ${doc.period_to}`], ['اسم المدة', doc.period_name], ['عدد العاملين', fq(emps)]],
     cols: ['العامل', 'أيام أساسي', 'أيام سهرات', 'اليومية', 'قيمة الأساسي', 'قيمة السهرات', 'إجمالي الأجر', 'إضافات', 'خصومات', 'سلفة', 'الصافي', 'المشروع', 'البند', 'المرحلة'], rows,
-    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(netT), '', '', ''],
-    totals: [['عدد العاملين', fq(emps)], ['إجمالي الأجور', fmt(wages)], ['الإضافات', fmt(add)], ['الخصومات', fmt(ded)], ['السلف', fmt(adv)], ['صافي المنصرف', fmt(netT)]],
+    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(netT, 0), '', '', ''],
+    totals: [['عدد العاملين', fq(emps)], ['إجمالي الأجور', fmt(wages)], ['الإضافات', fmt(add)], ['الخصومات', fmt(ded)], ['السلف', fmt(adv)], ['صافي المنصرف', fmt(netT, 0)]],
     sections: [{ title: 'ملخص حسب المرحلة', cols: ['المرحلة', 'أيام أساسي', 'أيام سهرات', 'قيمة الأساسي', 'قيمة السهرات', 'إجمالي الأجور'], rows: sr.map((r) => [r.name, fq(r.days), fq(r.ot), fmt(r.basic), fmt(r.otv), fmt(r.wages)]),
       foot: ['الإجمالي', fq(tot.days), fq(tot.ot), fmt(tot.basic), fmt(tot.otv), fmt(tot.wages)] }],
     notes: doc.notes, module: 'hr', by: doc.created_by_name, sign: ['معدّ الكشف', 'مسؤول الموارد البشرية', 'المدير المالي', 'المدير العام'] });
@@ -104,9 +106,9 @@ const printLabor = (doc) => {
 export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, print: printLabor,
   type: 'labor_sheet', title: 'يوميات العمالة', noun: 'كشف يومية', newLabel: 'كشف يومية جديد',
   note: 'سجّل العمالة اليومية: كل عامل بأيامه وأجره، ولو اشتغل في أكتر من مرحلة في نفس المدة اضغط ＋ جنب اسمه لإضافة سطر لمرحلة تانية (الاسم والأجر والسلفة والصافي بيتدمجوا). المشروع اختياري، والمراحل المعروضة هي الرئيسية بس. العمالة المباشرة بتتحمّل على مرحلة التصنيع، وغير المباشرة والإدارية على حساباتها بدون مشروع.',
-  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'period_name', l: 'المدة' }, { k: 'period_from', l: 'من' }, { k: 'period_to', l: 'إلى' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true }, { k: 'total', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) },
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'period_name', l: 'المدة' }, { k: 'period_from', l: 'من' }, { k: 'period_to', l: 'إلى' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true }, { k: 'total', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) },
     { k: 'paid_amount', l: 'المصروف', num: true, fmt: (v) => fmt(v) }, { k: 'rem', l: 'المتبقي', num: true, text: (r) => (r.status === 'void' ? '' : fmt(r.total - r.paid_amount)) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
-  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total)) : c.k === 'no' ? 'الإجمالي' : ''),
+  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total), 0) : c.k === 'no' ? 'الإجمالي' : ''),
   editor: {
     onOpen: async (ctx) => {
       if (ctx.doc) { ctx.lines.splice(0, ctx.lines.length, ...groupLines(ctx.lines)); ctx.setLines(ctx.lines); return; }
@@ -134,12 +136,12 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
       { l: 'قيمة الأساسي', calc: (l) => lbBasic(l), fmt: (v) => fmt(v), w: '90px' }, { l: 'قيمة السهرات', calc: (l) => lbOt(l), fmt: (v) => fmt(v), w: '90px' },
       { k: 'other_additions', l: 'إضافات أخرى', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true }, { k: 'other_deductions', l: 'خصومات أخرى', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true },
       { k: 'advance', l: 'سلفة المدة', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true, readonly: true },
-      { l: 'صافي المنصرف', calc: (l, ctx) => grpNet(l, ctx), fmt: (v) => fmt(v), w: '100px', merge: true },
+      { l: 'صافي المنصرف', calc: (l, ctx) => grpNet(l, ctx), fmt: (v) => fmt(v, 0), w: '100px', merge: true },
       { k: 'project_id', l: 'المشروع (اختياري)', t: 'fk', ref: 'projects', combo: true, w: '15%', onChange: (v, l, ctx) => { const it = byId('project_items', l.item_id); if (it && it.project_id !== v) { l.item_id = null; ctx.setLines(ctx.lines); } } },
       { k: 'item_id', l: 'البند', t: 'fk', ref: 'project_items', combo: true, w: '15%', filter: (x, l) => !l.project_id || x.project_id === l.project_id },
       { k: 'stage_id', l: 'المرحلة', t: 'fk', ref: 'stages', filter: leafStage, w: '240px', minW: '240px' }] },
     extraTitle: 'ملخص حسب المرحلة', extraLive: true, extra: (ctx) => (ctx.lines.some((l) => l.employee_id) ? stageTable(ctx.lines) : null),
-    totals: (ctx) => [['إجمالي أيام الأساسي', fq(total(ctx.lines, (l) => l.days))], ['إجمالي أيام السهرات', fq(total(ctx.lines, (l) => l.ot_days))], ['إجمالي الأجور', fmt(total(ctx.lines, (l) => lbBasic(l) + lbOt(l)))], ['صافي المنصرف', fmt(total(ctx.lines, (l) => lbNet(l))), 'ok']],
+    totals: (ctx) => [['إجمالي أيام الأساسي', fq(total(ctx.lines, (l) => l.days))], ['إجمالي أيام السهرات', fq(total(ctx.lines, (l) => l.ot_days))], ['إجمالي الأجور', fmt(total(ctx.lines, (l) => lbBasic(l) + lbOt(l)))], ['صافي المنصرف', fmt(sumNets(ctx.lines), 0), 'ok']],
   },
 });
 
@@ -148,8 +150,8 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances',
   type: 'labor_advance', title: 'سلف عمال يومية', noun: 'كشف سلف', newLabel: 'كشف سلف جديد',
   note: 'صرف مبلغ لكل عامل يومية في نصف المدة. المبالغ دي بتترحّل تلقائياً لعمود «سلفة المدة» في كشف اليومية اللي مدته بتشمل تاريخ الصرف.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
-    { k: 'total', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
-  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total)) : c.k === 'no' ? 'الإجمالي' : ''),
+    { k: 'total', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total), 0) : c.k === 'no' ? 'الإجمالي' : ''),
   editor: {
     cols: 3, header: [dateF,
       { k: 'treasury_id', l: 'الدفع من خزينة/بنك', t: 'fk', ref: 'treasuries', help: 'خزينة أو عهدة — واحد فقط', onChange: (v, c) => { if (v) c.setHeader('custodian_id', null); } },
@@ -172,11 +174,11 @@ function allocLabel(l) {
 const rd2 = (x) => Math.round(x * 100) / 100;
 const pAdd = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.additions_days) || 0));
 const pDed = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.deductions_days) || 0));
-const pNet = (l) => rd2((Number(l.base) || 0) + pAdd(l) - pDed(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0));
+const pNet = (l) => Math.round((Number(l.base) || 0) + pAdd(l) - pDed(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0));
 export const payrollPage = docScreen({ perm: 'hr.payroll',
   type: 'payroll', title: 'الرواتب الشهرية', noun: 'كشف رواتب', newLabel: 'كشف شهري جديد',
   note: 'المرتب الشهري للعامل المباشر بيتوزّع على المشروعات والمراحل بنسب (زر «توزيع») — والغير مباشر والإداري بيروحوا لحساباتهم.',
-  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'month', l: 'الشهر' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions', l: 'الاستقطاعات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v) }, { k: 'paid_amount', l: 'المصروف', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'month', l: 'الشهر' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions', l: 'الاستقطاعات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'paid_amount', l: 'المصروف', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   editor: {
     cols: 3, defaults: () => ({ month: today().slice(0, 7), date: today() }), header: [{ k: 'month', l: 'الشهر', t: 'month', req: 1 }, dateF, { ...notesF, wide: false }],
     lines: { addLabel: '＋ جديد', blank: () => ({ additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0 }), cols: [
@@ -185,7 +187,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll',
       { k: 'additions_days', blankZero: true, l: 'أيام الإضافات', t: 'number', w: '90px' }, { l: 'قيمة الإضافات', calc: (l) => pAdd(l), fmt: (v) => fmt(v), w: '100px' },
       { k: 'deductions_days', blankZero: true, l: 'أيام الاستقطاعات', t: 'number', w: '90px' }, { l: 'قيمة الاستقطاعات', calc: (l) => pDed(l), fmt: (v) => fmt(v), w: '100px' },
       { k: 'other_additions', blankZero: true, l: 'إضافات أخرى', t: 'number', w: '100px' }, { k: 'other_deductions', blankZero: true, l: 'خصومات أخرى', t: 'number', w: '100px' },
-      { l: 'الصافي', calc: (l) => pNet(l), fmt: (v) => fmt(v), w: '110px' },
+      { l: 'الصافي', calc: (l) => pNet(l), fmt: (v) => fmt(v, 0), w: '110px' },
       { l: 'توزيع التكلفة', render: (l, ctx, ro) => {
         const box = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } }); const lab = h('span', allocLabel(l)); box.append(lab);
         if (!ro && classOf(l.employee_id) === 'direct') box.append(h('button.btn.sm', { onclick: () => allocModal(l, () => { lab.replaceChildren(allocLabel(l)); }) }, 'توزيع'));
@@ -194,7 +196,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll',
       const rows = L.employees.filter((e) => e.active && e.emp_type === 'monthly'); if (!rows.length) throw new Error('لا يوجد عاملين شهريين — أضفهم من الإعدادات ← العاملين');
       ctx.setLines(rows.map((e) => ({ employee_id: e.id, base: e.monthly_salary, additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0, allocations: [] })));
     } }],
-    totals: (ctx) => [['الإجمالي', fmt(total(ctx.lines, (l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)))], ['الاستقطاعات', fmt(total(ctx.lines, (l) => pDed(l) + (Number(l.other_deductions) || 0)))], ['صافي المستحق', fmt(total(ctx.lines, (l) => pNet(l))), 'ok']],
+    totals: (ctx) => [['الإجمالي', fmt(total(ctx.lines, (l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)))], ['الاستقطاعات', fmt(total(ctx.lines, (l) => pDed(l) + (Number(l.other_deductions) || 0)))], ['صافي المستحق', fmt(total(ctx.lines, (l) => pNet(l)), 0), 'ok']],
   },
 });
 function allocModal(l, done) {

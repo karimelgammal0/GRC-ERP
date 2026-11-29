@@ -646,15 +646,20 @@ DOCS.labor_sheet = {
       if (e.cost_class !== 'direct') { l.stage_id = l.stage_id || null; }
       await checkDims(l.project_id, l.item_id, l.stage_id, e.cost_class === 'direct');
     }
-    // الصافي بيتراجع على مستوى العامل (مجموع أسطره) مش السطر الواحد
+    // الصافي بيتراجع ويتقرّب لأقرب رقم صحيح على مستوى العامل (مجموع أسطره) مش السطر الواحد — فرق التقريب بيروح على أول سطر للعامل
     const net = new Map(); for (const l of lines) net.set(Number(l.employee_id), r2((net.get(Number(l.employee_id)) || 0) + l.amount));
-    for (const [eid, v] of net) if (v < 0) throw new AppError(`صافي المنصرف للعامل «${await nm('employees', eid)}» سالب`);
+    for (const [eid, v] of net) {
+      const rounded = Math.round(v);
+      if (rounded < 0) throw new AppError(`صافي المنصرف للعامل «${await nm('employees', eid)}» سالب`);
+      const f = firstOf.get(eid); f.amount = r2(f.amount + (rounded - v));
+    }
   },
   async post(doc) {
     const out = []; let total = 0, ded = 0; const netByEmp = new Map();
     for (const l of doc.lines) {
       // التكلفة = الأساسي + السهرات + إضافات أخرى، والمستحق للعامل = الصافي، وخصومات أخرى تروح لاستقطاعات العاملين
-      const cost = r2(l.days * l.rate + l.ot_days * l.rate + l.other_additions);
+      // (الصافي بعد التقريب + السلفة + الخصومات) — فرق التقريب (أقل من نص جنيه) بيدخل في تكلفة الأجور عشان القيد يفضل متزن
+      const cost = r2(l.amount + l.advance + l.other_deductions);
       total += l.amount; ded += l.other_deductions;
       const dims = { project_id: l.project_id, item_id: l.item_id, stage_id: l.stage_id };
       out.push(...await wageLines(l.cost_class, l.stage_id, cost, { ...dims, employee_id: l.employee_id }));
@@ -743,7 +748,7 @@ DOCS.payroll = {
       if (l.base < 0 || l.additions_days < 0 || l.deductions_days < 0 || l.other_additions < 0 || l.other_deductions < 0) throw new AppError('القيم لا يمكن أن تكون سالبة');
       // أجر اليوم = المرتب الشهري ÷ 30، وقيمة الإضافات/الاستقطاعات = أجر اليوم × عدد الأيام
       const day = l.base / 30; l.additions = r2(day * l.additions_days); l.deductions = r2(day * l.deductions_days);
-      l.net = r2(l.base + l.additions - l.deductions + l.other_additions - l.other_deductions);
+      l.net = Math.round(l.base + l.additions - l.deductions + l.other_additions - l.other_deductions); // الصافي لأقرب رقم صحيح
       if (l.net < 0) throw new AppError(`صافي راتب «${e.name}» سالب`);
       l.cost_class = e.cost_class;
       if (e.cost_class === 'direct') {
@@ -758,7 +763,7 @@ DOCS.payroll = {
   async post(doc, user, p) {
     const out = []; let gross = 0, ded = 0, net = 0;
     for (const [i, l] of doc.lines.entries()) {
-      const cost = r2(l.base + l.additions + l.other_additions), lineDed = r2(l.deductions + l.other_deductions);
+      const lineDed = r2(l.deductions + l.other_deductions), cost = r2(l.net + lineDed); // التكلفة = الصافي (بعد التقريب) + الاستقطاعات، فرق التقريب بيدخل في تكلفة الأجور
       gross += cost; ded += lineDed; net += l.net;
       const allocs = l.cost_class === 'direct' ? (p.lines[i].allocations || []) : [{ project_id: null, item_id: null, stage_id: null, percent: 100 }];
       let used = 0;

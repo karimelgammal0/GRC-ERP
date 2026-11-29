@@ -20,7 +20,7 @@ const NAV = [
   { id: 'purchases', ico: '⛟', title: 'المشتريات', items: [
     ['requests', 'طلبات الشراء', pur.requestsPage], ['orders', 'أوامر التوريد', pur.ordersPage], ['receipts', 'إذن استلام مواد', pur.receiptsPage], ['invoices', 'فواتير الشراء', pur.invoicesPage],
     ['returns', 'مرتجعات الشراء', pur.preturnsPage], ['supplier-statement', 'كشف حساب مورد', pur.supplierStatementPage], ['supplier-balances', 'أرصدة الموردين', pur.supplierBalancesPage]] },
-  { id: 'hr', ico: '☺', title: 'الموارد البشرية', items: [['labor', 'يوميات العمالة', hr.laborSheetsPage], ['labor-advances', 'سلف عمال يومية', hr.laborAdvancesPage], ['payroll', 'الرواتب الشهرية', hr.payrollPage]] },
+  { id: 'hr', ico: '☺', title: 'الموارد البشرية', items: [['labor-advances', 'سلف عمال يومية', hr.laborAdvancesPage], ['labor', 'يوميات العمالة', hr.laborSheetsPage], ['payroll', 'الرواتب الشهرية', hr.payrollPage]] },
   { id: 'finance', ico: '$', title: 'الإدارة المالية', items: [
     ['treasuries', 'أرصدة الخزن والعهد', fin.treasuriesPage], ['vouchers', 'السندات', fin.vouchersPage], ['custody', 'سندات العهد والتحويلات', fin.custodyVouchersPage, true], ['expenses', 'سندات المدفوعات', fin.expensesVoucherPage, true],
     ['other', 'سندات المقبوضات', fin.otherVouchersPage, true], ['wages', 'صرف الأجور', fin.wagePaymentsPage],

@@ -1,0 +1,35 @@
+// الصافي (يوميات العمالة + الرواتب الشهرية) بيتقرّب لأقرب رقم صحيح من غير قروش، والقيد يفضل متزن
+process.env.DATABASE_URL = ''; process.env.PGLITE_MEMORY = '1'; process.env.NO_LISTEN = '1';
+const { all, val, initSchema, insertRow } = await import('../server/db.js');
+await initSchema();
+const { seedAll } = await import('../server/lib/seed.js');
+const { saveDoc } = await import('../server/lib/docs.js');
+await seedAll();
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
+const U = { id: 1, username: 'test' };
+const [s1, s2] = (await all('SELECT id FROM stages ORDER BY seq LIMIT 2')).map((x) => x.id);
+const bal = async (type, id) => (await all('SELECT j.debit, j.credit FROM journal_lines j JOIN journal_entries e ON e.id=j.entry_id WHERE e.source_type=? AND e.source_id=?', type, id)).reduce((a, x) => a + Number(x.debit) - Number(x.credit), 0);
+
+// يومية: 2.5 يوم × 133.33 + 1 يوم سهر + إضافة 10.25 − سلفة 7.1 → غير صحيح، لازم يتقرّب
+const e1 = await insertRow('employees', { code: 'E-R1', name: 'عامل كسور', emp_type: 'daily', cost_class: 'direct', daily_rate: 133.33 }, ['code', 'name', 'emp_type', 'cost_class', 'daily_rate']);
+const sh = await saveDoc('labor_sheet', { date: '2026-11-24', period_from: '2026-11-01', period_to: '2026-11-14', lines: [
+  { employee_id: e1, days: 1.5, stage_id: s1, advance: 7.1, other_additions: 10.25 },
+  { employee_id: e1, days: 1, ot_days: 1, stage_id: s2 },
+] }, null, U);
+const sid = sh.id ?? sh;
+const exact = 3.5 * 133.33 + 10.25 - 7.1; // 469.805
+const total = Number(await val('SELECT total FROM labor_sheets WHERE id=?', sid));
+ok(total === Math.round(exact), `إجمالي الكشف صحيح (${total} = ${Math.round(exact)})`);
+ok(Number.isInteger(total), 'الإجمالي من غير قروش');
+ok(Math.abs(await bal('labor', sid)) < 0.005, 'قيد اليومية متزن بعد التقريب');
+
+// رواتب: 5000 ÷ 30 × 2 إضافة − خصم 1 يوم + إضافات أخرى 0.4 → كسور
+const e2 = await insertRow('employees', { code: 'E-R2', name: 'موظف كسور', emp_type: 'monthly', cost_class: 'indirect', monthly_salary: 5000 }, ['code', 'name', 'emp_type', 'cost_class', 'monthly_salary']);
+const pr = await saveDoc('payroll', { month: '2026-11', date: '2026-11-30', lines: [{ employee_id: e2, base: 5000, additions_days: 2, deductions_days: 1, other_additions: 0.4 }] }, null, U);
+const pid = pr.id ?? pr;
+const pl = (await all('SELECT net FROM payroll_lines WHERE run_id=?', pid))[0];
+ok(Number(pl.net) === Math.round(5000 + 5000 / 30 - 0 + 0.4), 'صافي الراتب متقرّب لأقرب رقم صحيح');
+ok(Number(await val('SELECT net FROM payroll_runs WHERE id=?', pid)) === Number(pl.net), 'إجمالي الكشف = صافي الراتب');
+ok(Math.abs(await bal('payroll', pid)) < 0.005, 'قيد الرواتب متزن بعد التقريب');
+console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
