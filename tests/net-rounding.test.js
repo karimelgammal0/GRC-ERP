@@ -41,4 +41,14 @@ await saveDoc('payroll', { month: '2026-11', date: '2026-11-30', lines: [{ emplo
 ok(Number(await val('SELECT reopened FROM payroll_runs WHERE id=?', pid)) === 0, 'بعد حفظ التعديل اتقفل تاني');
 ok(Number(await val('SELECT net FROM payroll_runs WHERE id=?', pid)) === 5000, 'التعديل اتطبّق');
 ok(Math.abs(await bal('payroll', pid)) < 0.005, 'القيد متزن بعد إعادة الاعتماد');
+// كشف سلف العمال: يتقفل بعد الاعتماد وإعادة الفتح بتسمح بتعديل واحد
+const tr = await val('SELECT id FROM treasuries ORDER BY id LIMIT 1');
+const e3 = await insertRow('employees', { code: 'E-R3', name: 'عامل سلفة', emp_type: 'daily', cost_class: 'direct', daily_rate: 100 }, ['code', 'name', 'emp_type', 'cost_class', 'daily_rate']);
+const ad = await saveDoc('labor_advance', { date: '2026-11-20', treasury_id: tr, lines: [{ employee_id: e3, amount: 100 }] }, null, U);
+const aid = ad.id ?? ad;
+let lk = false; try { await saveDoc('labor_advance', { date: '2026-11-20', treasury_id: tr, lines: [{ employee_id: e3, amount: 120 }] }, aid, U); } catch { lk = true; }
+ok(lk, 'كشف السلف المعتمد مقفول');
+await run('UPDATE labor_advances SET reopened=1 WHERE id=?', aid);
+await saveDoc('labor_advance', { date: '2026-11-20', treasury_id: tr, lines: [{ employee_id: e3, amount: 120 }] }, aid, U);
+ok(Number(await val('SELECT total FROM labor_advances WHERE id=?', aid)) === 120 && Number(await val('SELECT reopened FROM labor_advances WHERE id=?', aid)) === 0, 'التعديل اتطبّق واتقفل تاني');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -146,12 +146,12 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
 });
 
 // ---------------- سلف عمال يومية ----------------
-export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances',
+export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable: true,
   type: 'labor_advance', title: 'سلف عمال يومية', noun: 'كشف سلف', newLabel: 'كشف سلف جديد',
   note: 'صرف مبلغ لكل عامل يومية في نصف المدة. المبالغ دي بتترحّل تلقائياً لعمود «سلفة المدة» في كشف اليومية اللي مدته بتشمل تاريخ الصرف.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
-    { k: 'total', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
-  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total), 0) : c.k === 'no' ? 'الإجمالي' : ''),
+    { k: 'total', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total)) : c.k === 'no' ? 'الإجمالي' : ''),
   editor: {
     cols: 3, header: [dateF,
       { k: 'treasury_id', l: 'الدفع من خزينة/بنك', t: 'fk', ref: 'treasuries', help: 'خزينة أو عهدة — واحد فقط', onChange: (v, c) => { if (v) c.setHeader('custodian_id', null); } },

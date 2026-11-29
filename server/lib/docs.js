@@ -685,6 +685,8 @@ DOCS.labor_sheet = {
 //  سلف عمال يومية: صرف مبلغ لكل عامل في نصف المدة — بيترحّل تلقائياً لعمود «سلفة المدة» في كشف اليومية
 // ============================================================
 DOCS.labor_advance = {
+  locked: (cur) => cur.status === 'posted' && !cur.reopened,
+  relock: async (id) => { await run('UPDATE labor_advances SET reopened=0 WHERE id=?', id); },
   table: 'labor_advances', lines: 'labor_advance_lines', fk: 'advance_id', seq: 'labor_advance',
   cols: ['date', 'notes', 'treasury_id', 'custodian_id'], lineCols: ['employee_id', 'amount', 'notes'],
   blank: (l) => !l.employee_id,

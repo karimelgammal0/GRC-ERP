@@ -709,3 +709,4 @@ CREATE TABLE IF NOT EXISTS indirect_allocations (
 );
 
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف الرواتب المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
+ALTER TABLE labor_advances ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف السلف المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
