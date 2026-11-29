@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { all, get, run, val, tx, insertRow, updateRow, AppError } from '../db.js';
 import { nextNo, audit } from '../lib/core.js';
 import { can, maskEmployees } from '../lib/perms.js';
+import { syncPayrollStages } from '../lib/docs.js';
 
 // صفحة الصلاحيات لكل كود (العاملين ليهم صفحتين: الموارد البشرية والإعدادات)
 const PAGE_OF = { units: 'units', material_categories: 'categories', materials: 'materials', warehouses: 'warehouses', clients: 'clients', projects: 'projects', project_items: 'project-items', deduction_types: 'deduction-types', stages: 'stages', finished_types: 'finished-types', sites: 'sites', suppliers: 'suppliers', treasuries: 'treasuries', custodians: 'custodians', expense_categories: 'expense-cats', payment_types: 'payment-types', receipt_types: 'receipt-types', employees: 'employees' };
@@ -315,6 +316,7 @@ export async function masterRouter() {
     }
     await tx(async () => { await updateRow(M.table, id, o, allowed(M)); await saveLinks(req.params.name, id, req.body); });
     await audit(req.user, 'edit', M.table, id);
+    if (req.params.name === 'employees') await syncPayrollStages(req.user);
     res.json((await withLinks(req.params.name, [await get(`SELECT * FROM ${M.table} WHERE id=?`, id)]))[0]);
   });
   r.delete('/:name/:id', async (req, res) => {

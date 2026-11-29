@@ -1005,3 +1005,28 @@ DOCS.voucher = {
     await deleteJournals('voucher', cur.id);
   },
 };
+
+/** تعديل مرحلة العامل (أو فئته) في الإعدادات لازم يسمع في كشوف الرواتب الشهرية المعتمدة للشهر الحالي وما بعده:
+ *  أي توزيع 100% على مرحلة واحدة (بدون مشروع) بيتحدّث للمرحلة الافتراضية الحالية للعامل، وبيتعاد ترحيل الكشف. التوزيع على أكتر من مرحلة بيتساب زي ما هو.
+ *  كشف عليه صرف مرتبات أو في فترة مقفولة بيتخطّى (ومبيتكسرش حفظ الإعدادات). */
+export async function syncPayrollStages(user) {
+  const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).slice(0, 7);
+  const runs = await all(`SELECT id FROM payroll_runs WHERE status='posted' AND month>=? ORDER BY id`, month);
+  let changed = 0;
+  for (const { id } of runs) {
+    const doc = await getDoc('payroll', id); let dirty = false;
+    for (const l of doc.lines) {
+      const e = await get('SELECT cost_class, default_stage_id FROM employees WHERE id=?', l.employee_id);
+      if (!e || e.cost_class !== 'direct' || !e.default_stage_id) continue;
+      const al = l.allocations || [];
+      if (al.length === 1 && !al[0].project_id && !al[0].item_id && Number(al[0].stage_id) !== Number(e.default_stage_id)) { al[0].stage_id = e.default_stage_id; dirty = true; }
+    }
+    if (!dirty) continue;
+    try {
+      await run('UPDATE payroll_runs SET reopened=1 WHERE id=?', id);
+      await saveDoc('payroll', { month: doc.month, date: doc.date, notes: doc.notes, lines: doc.lines }, id, user);
+      changed++;
+    } catch (err) { await run('UPDATE payroll_runs SET reopened=0 WHERE id=?', id); console.warn(`تعذّر تحديث مراحل كشف الرواتب ${doc.no}: ${err.message}`); }
+  }
+  return changed;
+}

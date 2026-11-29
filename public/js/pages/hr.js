@@ -1,4 +1,4 @@
-import { h, GET, POST, L, META, fmt, fq, today, monthStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, labelOf, statusBadge, toast, guard, modal, fieldInput, CLASS_OPTS, leafStage, printSheet, confirmBox } from '../core.js';
+import { h, GET, POST, L, META, fmt, fq, today, monthStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, labelOf, statusBadge, toast, guard, modal, fieldInput, CLASS_OPTS, leafStage, printSheet } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const empCol = { k: 'employee_id', l: 'العامل', t: 'fk', ref: 'employees', req: 1, combo: true, w: '24%' };
@@ -206,11 +206,6 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
     tools: [{ label: 'تحميل كل الشهريين', run: (ctx) => {
       const rows = L.employees.filter((e) => e.active && e.emp_type === 'monthly'); if (!rows.length) throw new Error('لا يوجد عاملين شهريين — أضفهم من الإعدادات ← العاملين');
       ctx.setLines(rows.map((e) => ({ employee_id: e.id, base: e.monthly_salary, additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0, allocations: [] })));
-    } }, { label: 'تحديث المراحل من بيانات العاملين', run: async (ctx) => {
-      // المرحلة بتتخزّن في الكشف وقت الحفظ، فتعديل مرحلة العامل في الإعدادات مبيغيّرش كشف محفوظ — الزر ده يرجّع التوزيع لمرحلة العامل الحالية
-      if (!(await confirmBox('هيتم استبدال توزيع التكلفة لكل العاملين المباشرين بمرحلتهم الحالية من بيانات العاملين (100% على المرحلة). أي توزيع يدوي بيتمسح. متأكد؟', 'تحديث'))) return;
-      ctx.lines.forEach((l) => { const e = byId('employees', l.employee_id); if (!e) return; l.allocations = []; });
-      ctx.setLines(ctx.lines); toast('تم تحديث المراحل — راجع التوزيع واحفظ الكشف');
     } }],
     totals: (ctx) => [['الإجمالي', fmt(total(ctx.lines, (l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)))], ['الاستقطاعات', fmt(total(ctx.lines, (l) => pDed(l) + (Number(l.other_deductions) || 0)))], ['صافي المستحق', fmt(total(ctx.lines, (l) => pNet(l)), 0), 'ok']],
   },

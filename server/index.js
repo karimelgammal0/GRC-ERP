@@ -23,6 +23,8 @@ await initSchema();
 await ensureBaseData();
 if (await isEmpty()) { await seedAll(); console.log('تمت تهيئة قاعدة البيانات بالبيانات الأساسية. المستخدم: admin / admin123'); }
 await loadOpeningStockSeed();
+// مراحل العاملين في كشوف الرواتب الشهرية لازم تطابق الإعدادات (تلقائي، من غير أزرار)
+try { if (process.env.NO_LISTEN !== '1') { const { syncPayrollStages } = await import('./lib/docs.js'); const n = await syncPayrollStages(null); if (n) console.log(`اتحدّثت مراحل ${n} كشف رواتب من الإعدادات`); } } catch (e) { console.warn('تحديث مراحل كشوف الرواتب:', e.message); }
 // استيراد تسليمات المشروعات الثلاثة (ما قبل 15/11) — مرة واحدة؛ لو فشل جزء بيتعاد في التشغيل الجاي (آمن للتكرار)
 try {
   const { getSetting, setSetting } = await import('./lib/core.js');
