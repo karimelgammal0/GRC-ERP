@@ -733,3 +733,5 @@ ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ext_advance NUMERIC NOT NULL 
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS ext_installment NUMERIC NOT NULL DEFAULT 0;   -- قسط السلفة الخارجية (بيدخله المستخدم يدوي) — بيتخصم في كشف اليومية/الرواتب بزر «سلف خارجية»
 
 ALTER TABLE cost_lines ADD COLUMN IF NOT EXISTS gl_account_id INTEGER;   -- سطر سند مدفوعات «حساب دليل» ولّد تكلفة: الحساب اللي اتقيّد عليه (للتوزيع غير المباشر)
+
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS admin_id INTEGER REFERENCES users(id);   -- معاينة: المدير اللي فتح الجلسة دي بصلاحيات مستخدم تاني (NULL = جلسة عادية)

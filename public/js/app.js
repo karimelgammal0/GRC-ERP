@@ -71,6 +71,9 @@ function shell() {
   };
   root.replaceChildren(h('div#app', h('aside.side', h('div', { style: { padding: '18px 12px 8px', fontWeight: 800, fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' } }, 'سيف لصناعة مواد البناء'), nav,
     h('div.side-foot', h('div', META.me.name || META.me.username), h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px' } }, h('button', { onclick: () => changePassword(false) }, 'كلمة المرور'), h('button', { onclick: async () => { await POST('/logout'); location.hash = ''; loginView(); } }, 'خروج')))), view));
+  if (META.me.impersonated_by) root.prepend(h('div', { style: { background: '#b45309', color: '#fff', padding: '8px 16px', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: '600' } },
+    h('span', `👁 بتعاين البرنامج بصلاحيات «${META.me.name || META.me.username}» — فتحها ${META.me.impersonated_by}`),
+    h('button.btn.sm', { style: { background: '#fff', color: '#b45309' }, onclick: async () => { await POST('/impersonate/stop'); location.hash = ''; location.reload(); } }, 'رجوع لحسابك')));
   const mbar = h('header.mbar'), tabbar = h('nav.tabbar');
   root.prepend(mbar); root.append(tabbar);
   const TABS = [['dashboard', '▦', 'الرئيسية', '#/dashboard/home'], ['inventory', '▣', 'المخازن', '#/menu/inventory'], ['purchases', '⛟', 'المشتريات', '#/menu/purchases'], ['finance', '$', 'المالية', '#/menu/finance'], ['more', '☰', 'المزيد', '#/menu/more']];

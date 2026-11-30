@@ -68,7 +68,36 @@ export async function systemRouter() {
     }
     res.json(out.slice(0, 60));
   });
-  r.get('/me', async (req, res) => { const { pass_hash, ...u } = req.user; const perms = [...userPerms(req.user)]; res.json({ ...u, my_jobs: (await all(`SELECT m.module, m.name FROM user_jobs uj JOIN module_jobs m ON m.id=uj.job_id WHERE uj.user_id=?`, u.id)).map((j) => `${j.module}:${j.name}`), perms, modules: [...new Set(perms.map((k) => k.split('.')[0]))] }); });
+  r.get('/me', async (req, res) => {
+    const { pass_hash, admin_id, ...u } = req.user; const perms = [...userPerms(req.user)];
+    const impersonated_by = admin_id ? await val('SELECT name FROM users WHERE id=?', admin_id) : null;
+    res.json({ ...u, my_jobs: (await all(`SELECT m.module, m.name FROM user_jobs uj JOIN module_jobs m ON m.id=uj.job_id WHERE uj.user_id=?`, u.id)).map((j) => `${j.module}:${j.name}`),
+      perms, modules: [...new Set(perms.map((k) => k.split('.')[0]))], impersonated_by });
+  });
+  // معاينة البرنامج بصلاحيات مستخدم تاني (للمدير بس): جلسة جديدة بحساب المستخدم المستهدف، والرجوع بيرجّع المدير لحسابه
+  await r.post('/impersonate/:id', async (req, res) => {
+    adminOnly(req);
+    const target = await get('SELECT * FROM users WHERE id=? AND active=1', Number(req.params.id));
+    if (!target) throw new AppError('المستخدم غير موجود أو معطّل', 404);
+    if (target.id === req.user.id) throw new AppError('إنت بالفعل في حسابك');
+    const token = crypto.randomBytes(24).toString('hex');
+    await run('INSERT INTO sessions(token,user_id,admin_id) VALUES(?,?,?)', token, target.id, req.user.id);
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 14}${secureCookie(req)}`);
+    await audit(req.user, 'impersonate_start', 'users', target.id, `معاينة بصلاحيات ${target.name}`);
+    res.json({ ok: true });
+  });
+  await r.post('/impersonate/stop', async (req, res) => {
+    const adminId = req.user.admin_id;
+    if (!adminId) throw new AppError('إنت مش في وضع المعاينة');
+    const admin = await get('SELECT * FROM users WHERE id=? AND active=1', adminId);
+    if (!admin) throw new AppError('حساب المدير غير متاح');
+    await audit(req.user, 'impersonate_stop', 'users', req.user.id, `رجوع من معاينة ${req.user.name}`);
+    await run('DELETE FROM sessions WHERE token=?', req.token);
+    const token = crypto.randomBytes(24).toString('hex');
+    await run('INSERT INTO sessions(token,user_id) VALUES(?,?)', token, admin.id);
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 14}${secureCookie(req)}`);
+    res.json({ ok: true });
+  });
   // الوصول السريع في لوحة التحكم: قائمة مفاتيح صفحات/أزرار لكل مستخدم (null = الافتراضي)
   await r.put('/me/shortcuts', async (req, res) => {
     const list = req.body?.shortcuts;

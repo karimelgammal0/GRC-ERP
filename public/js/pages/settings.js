@@ -253,9 +253,14 @@ export async function usersPage(root) {
     u ? { label: u.active ? 'تعطيل' : 'تفعيل', close: true, onClick: async () => { await PUT(`/users/${u.id}`, { active: !u.active }); usersPage(root); } } : null].filter(Boolean) });
     if (u?.role === 'admin') pe.el.style.display = pe.bar.style.display = 'none';
   };
+  const impersonate = async (u) => {
+    if (!(await confirmBox(`هتدخل البرنامج بصلاحيات «${u.name}» عشان تتأكد منها. تقدر ترجع لحسابك في أي وقت من الشريط اللي هيظهر فوق.`, 'معاينة كمستخدم'))) return;
+    await POST(`/impersonate/${u.id}`); location.reload();
+  };
   root.replaceChildren(pageHead('المستخدمون والصلاحيات', h('button.btn.primary', { onclick: () => open(null) }, '＋ مستخدم')),
     table({ cols: [{ k: 'username', l: 'المستخدم' }, { k: 'name', l: 'الاسم' }, { k: 'employee_id', l: 'الموظف', text: (r) => nameOf('employees', r.employee_id) }, { k: 'jobs', l: 'الوظائف', text: (r) => (r.jobs || []).join(' — ') }, { k: 'role', l: 'الدور', text: (r) => (r.role === 'admin' ? 'مدير' : 'مستخدم') },
-      { k: 'perms', l: 'الصلاحيات', text: (r) => (r.role === 'admin' ? 'الكل' : `${r.perms.length} صلاحية — ${[...new Set(r.perms.map((k) => k.split('.')[0]))].map(modName).join('، ') || 'بدون'}`) }, { k: 'active', l: 'الحالة', render: (r) => (r.active ? badge('نشط', 'ok') : badge('معطّل', 'bad')) }], rows: users, onRow: open }));
+      { k: 'perms', l: 'الصلاحيات', text: (r) => (r.role === 'admin' ? 'الكل' : `${r.perms.length} صلاحية — ${[...new Set(r.perms.map((k) => k.split('.')[0]))].map(modName).join('، ') || 'بدون'}`) }, { k: 'active', l: 'الحالة', render: (r) => (r.active ? badge('نشط', 'ok') : badge('معطّل', 'bad')) },
+      { k: '_view', l: '', sortable: false, render: (r) => (r.active && r.id !== META.me.id ? h('button.btn.sm', { onclick: (e) => { e.stopPropagation(); impersonate(r); } }, '👁 معاينة') : null) }], rows: users, onRow: open }));
 }
 
 // ---------------- وظائف الموديولات (بتظهر في خانات التوقيع بالطباعة) ----------------
