@@ -143,7 +143,7 @@ function extraPanel(ctx) {
 }
 
 const TRANSFER_KINDS = ['transfer', 'custody_issue', 'custody_return'];
-export const vouchersPage = voucherScreen({ perm: null, unified: true, title: 'السندات', noun: 'سند', kinds: ['disbursement', 'collection', 'transfer', 'custody_issue', 'custody_return', 'wage_payment'], srcLabel: 'جهة الصرف',
+export const vouchersPage = voucherScreen({ perm: null, unified: true, title: 'سندات القبض والصرف', noun: 'سند', kinds: ['disbursement', 'collection', 'transfer', 'custody_issue', 'custody_return', 'wage_payment'], srcLabel: 'جهة الصرف',
   note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور من شاشته المستقلة.' });
 export const expensesVoucherPage = voucherScreen({ perm: 'finance.expenses', title: 'سندات المدفوعات', noun: 'سند', kinds: ['disbursement', 'expense', 'supplier_payment', 'payment_other'], newKind: 'disbursement', only: 'expenses', srcLabel: 'مكان الصرف', newLabel: 'سند صرف جديد',
   note: 'سند واحد تصرف بيه أكتر من مصروف وتسدد أكتر من مورد. اختر مكان الصرف (خزينة / بنك / عهدة) وبعدين أضف الأسطر. المصروف المباشر لازم له مشروع ومرحلة تصنيع، وسداد المورد بيتوزع تلقائياً على أقدم فواتيره المفتوحة والباقي بيفضل دفعة مقدمة. أنواع المدفوعات بتتكوّد من الإعدادات.' });
