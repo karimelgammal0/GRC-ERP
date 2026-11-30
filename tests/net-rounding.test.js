@@ -128,4 +128,14 @@ ok(Math.abs(await bal('voucher', vcid)) < 0.005, 'قيد السند متزن');
 const A = await import('../server/lib/alloc.js');
 const al = await A.computeAlloc('2026-11');
 ok(!al.problems.some((x) => /غير مربوطة/.test(x)) && al.pool.some((p) => p.amount === 250 && p.account_id === a5), 'غير المباشر من حساب الدليل دخل مجمع التوزيع بحسابه');
+// ---- حساب إنتاج تحت التشغيل لمرحلة: لازم مشروع، والمرحلة تتحدد تلقائياً من الحساب، وبيتولّد سطر تكلفة مباشر. وفحص تسكين التكلفة
+const stg = await all(`SELECT s.id, s.account_id FROM stages s WHERE s.account_id IS NOT NULL AND s.active=1 AND NOT EXISTS (SELECT 1 FROM stages c WHERE c.parent_id=s.id AND c.active=1) ORDER BY s.id LIMIT 1`);
+const prj = await val('SELECT id FROM projects ORDER BY id LIMIT 1');
+if (stg.length && prj) {
+  let e1x = false; try { await saveDoc('voucher', { kind: 'disbursement', date: '2026-11-30', treasury_id: tr, lines: [{ payment_type_id: ptA, party_id: stg[0].account_id, amount: 50 }] }, null, U); } catch (e) { e1x = /المشروع/.test(e.message); }
+  ok(e1x, 'حساب مرحلة بدون مشروع مرفوض');
+  const v2 = await saveDoc('voucher', { kind: 'disbursement', date: '2026-11-30', treasury_id: tr, lines: [{ payment_type_id: ptA, party_id: stg[0].account_id, amount: 50, project_id: prj }] }, null, U);
+  const c2 = (await all(`SELECT cost_class, stage_id FROM cost_lines WHERE source_type='voucher' AND source_id=?`, v2.id ?? v2))[0];
+  ok(c2 && c2.cost_class === 'direct' && Number(c2.stage_id) === Number(stg[0].id), 'المرحلة اتحددت تلقائياً من حساب المرحلة وسطر التكلفة مباشر');
+} else console.log('  (تخطي اختبار حساب المرحلة: مفيش مرحلة مربوطة بحساب في البيانات الأساسية)');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

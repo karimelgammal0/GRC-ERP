@@ -939,7 +939,17 @@ DOCS.voucher = {
             if (!l.project_id) throw new AppError(at + 'المصروف المباشر لازم يتحدد له المشروع');
             if (!l.stage_id) throw new AppError(at + 'المصروف المباشر لازم يتحدد له مرحلة التصنيع');
           } else if (!party.account_id) throw new AppError(at + `فئة المصروف «${party.name}» غير مربوطة بحساب`);
-        } else if (t.link === 'account' && !party.postable) throw new AppError(at + 'اختر حساب فرعي (يقبل قيود)');
+        } else if (t.link === 'account') {
+          if (!party.postable) throw new AppError(at + 'اختر حساب فرعي (يقبل قيود)');
+          // حساب إنتاج تحت التشغيل لمرحلة: لازم المشروع والمرحلة (نفس مرحلة الحساب) عشان التكلفة تتسكّن فوراً
+          const own = await get('SELECT id, name FROM stages WHERE account_id=? AND active=1', l.party_id);
+          if (own) {
+            if (!l.project_id) throw new AppError(at + `الحساب «${party.name}» حساب مرحلة «${own.name}» — لازم يتحدد المشروع`);
+            if (!l.stage_id) l.stage_id = own.id;
+            if (Number(l.stage_id) !== own.id) throw new AppError(at + `الحساب «${party.name}» خاص بمرحلة «${own.name}» — اختر نفس المرحلة`);
+          }
+        }
+        if (t.link === 'expense' && party.cost_class === 'direct' || (t.link === 'account' && l.stage_id)) await assertLeafStage(l.stage_id, t.link === 'expense' ? party.name : 'سطر السند');
         if (l.project_id) await must('projects', l.project_id, 'المشروع');
         if (l.stage_id) await must('stages', l.stage_id, 'المرحلة');
         await checkDims(l.project_id, l.item_id, l.stage_id, false);
@@ -1021,11 +1031,16 @@ DOCS.voucher = {
         else if (t.link === 'employee') lines.push(dc(await acc('acc_employee_advances'), l.amount, { employee_id: l.party_id, project_id: l.project_id, description: note }));
         else if (t.link === 'custodian') lines.push(dc(await acc('acc_custody'), l.amount, { custodian_id: l.party_id, description: note }));
         else {
-          lines.push(dc(l.party_id, l.amount, { project_id: l.project_id, description: note }));
-          // حساب مصروفات (نوعه expense) بيدخل تقارير التكلفة: 6xxx إدارية (تتخصم من الأرباح)، وغيرها غير مباشرة (بتدخل توزيع التكاليف غير المباشرة)
           const ga = await get('SELECT code, type FROM accounts WHERE id=?', l.party_id);
-          if (ga?.type === 'expense') await insertRow('cost_lines', { date: doc.date, source_type: 'voucher', source_id: doc.id, source_line_id: l.id, cost_type: 'expense', cost_class: String(ga.code).startsWith('6') ? 'admin' : 'indirect', project_id: l.project_id, item_id: l.item_id, gl_account_id: l.party_id, qty: 1, amount: l.amount, description: `${doc.no} — ${note || ''}` },
-            ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'gl_account_id', 'qty', 'amount', 'description']);
+          const stageAccount = l.stage_id && Number(await val('SELECT account_id FROM stages WHERE id=?', l.stage_id)) === Number(l.party_id);
+          lines.push(dc(l.party_id, l.amount, { ...(stageAccount ? dims : { project_id: l.project_id }), description: note }));
+          if (stageAccount) { // إنتاج تحت التشغيل للمرحلة: تكلفة مباشرة على المشروع/البند/المرحلة
+            await insertRow('cost_lines', { date: doc.date, source_type: 'voucher', source_id: doc.id, source_line_id: l.id, cost_type: 'expense', cost_class: 'direct', ...dims, qty: 1, amount: l.amount, description: `${doc.no} — ${note || ''}` },
+              ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'stage_id', 'qty', 'amount', 'description']);
+          } else if (ga?.type === 'expense') { // 6xxx إدارية (تتخصم من الأرباح)، وغيرها غير مباشرة (بتتوزع في «توزيع التكاليف غير المباشرة»)
+            await insertRow('cost_lines', { date: doc.date, source_type: 'voucher', source_id: doc.id, source_line_id: l.id, cost_type: 'expense', cost_class: String(ga.code).startsWith('6') ? 'admin' : 'indirect', project_id: l.project_id, item_id: l.item_id, gl_account_id: l.party_id, qty: 1, amount: l.amount, description: `${doc.no} — ${note || ''}` },
+              ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'gl_account_id', 'qty', 'amount', 'description']);
+          }
         }
       }
       const s = await src(); lines.push(cr(s.account_id, a, s));
@@ -1060,6 +1075,12 @@ DOCS.voucher = {
       lines = [dc(t.account_id, a, t), cr(doc.account_id, a, { project_id: doc.project_id })];
     } else { // payment_other
       lines = [dc(doc.account_id, a, { project_id: doc.project_id }), cr((await src()).account_id, a, await src())];
+    }
+    if (k === 'disbursement') { // فحص تسكين التكلفة: أي مدين على حساب مصروفات لازم يقابله سطر تكلفة (وإلا يظهر فرق بين الأستاذ وتقارير التكلفة)
+      let expDebit = 0; const typ = new Map();
+      for (const x of lines) { if (!(x.debit > 0)) continue; if (!typ.has(x.account_id)) typ.set(x.account_id, await val('SELECT type FROM accounts WHERE id=?', x.account_id)); if (typ.get(x.account_id) === 'expense') expDebit = r2(expDebit + x.debit); }
+      const costed = r2(Number(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE source_type='voucher' AND source_id=? AND cost_class IN ('indirect','admin')`, doc.id)));
+      if (Math.abs(expDebit - costed) > 0.01) throw new AppError(`تسكين التكلفة: مصروفات السند على حسابات المصروفات (${expDebit}) لا تساوي سطور التكلفة المتولّدة (${costed}) — راجع أنواع الدفع وفئات المصروفات`);
     }
     await postJournal({ date: doc.date, source_type: 'voucher', source_id: doc.id, description: `${VOUCHER_KINDS[k]} ${doc.no} — ${desc}`, lines });
   },
