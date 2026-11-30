@@ -90,4 +90,8 @@ ok(over, 'مينفعش خصم سلفة أكبر من الرصيد');
 const sh3 = await saveDoc('labor_sheet', { date: '2026-11-26', period_from: '2026-11-15', period_to: '2026-11-28', lines: [{ employee_id: e5, days: 2, stage_id: s1, ext_advance: 50 }] }, null, U);
 const sid3 = sh3.id ?? sh3;
 ok(Number(await val('SELECT total FROM labor_sheets WHERE id=?', sid3)) === 150 && Math.abs(await bal('labor', sid3)) < 0.005, 'اليومية: 2×100 − 50 سلفة خارجية، والقيد متزن');
+// رصيد السلفة الخارجية منفصل عن سلف العمال اليومية: e5 افتتاحي 300 + خارجية 200 − خصم 50 = 450 (سلفة يومية 100 ما تدخلش)
+const { extBalance } = await import('../server/lib/docs.js');
+ok(Math.abs(await extBalance(e5) - 450) < 0.005, 'رصيد السلفة الخارجية = 450 من غير سلف اليومية');
+ok(Math.abs(await extBalance(e6) - (750.5 + 500 - 400)) < 0.005, 'رصيد الموظف الشهري بعد الخصم');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

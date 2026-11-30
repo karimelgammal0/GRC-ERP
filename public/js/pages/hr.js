@@ -10,6 +10,19 @@ const lbBasic = (l) => Math.round(((Number(l.days) || 0) * (Number(l.rate) || 0)
 const lbOt = (l) => Math.round(((Number(l.ot_days) || 0) * (Number(l.rate) || 0)) * 100) / 100;
 const lbNet = (l) => Math.round((lbBasic(l) + lbOt(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0) - (Number(l.advance) || 0) - (Number(l.ext_advance) || 0)) * 100) / 100;
 
+// زر «سلف خارجية»: يملا عمود السلفة الخارجية بقسط كل موظف (من بياناته في الإعدادات) بما لا يجاوز رصيد سلفته
+const fillExtInstallments = async (ctx) => {
+  const rows = await GET('/helpers/external-advances/balances'); const bal = new Map(rows.map((r) => [Number(r.employee_id), Number(r.balance) || 0]));
+  const own = (id) => (ctx.doc?.lines || []).filter((x) => Number(x.employee_id) === id).reduce((a, x) => a + (Number(x.ext_advance) || 0), 0);   // كشف معتمد اتفتح للتعديل: خصمه القديم راجع للرصيد
+  const done = new Set(); let n = 0, total = 0;
+  ctx.lines.forEach((l) => {
+    if (!l.employee_id) return; const id = Number(l.employee_id);
+    if (done.has(id)) { l.ext_advance = 0; return; } done.add(id);
+    const inst = Number(byId('employees', id)?.ext_installment) || 0; const v = Math.max(0, Math.min(inst, (bal.get(id) || 0) + own(id)));
+    l.ext_advance = v; if (v > 0) { n++; total += v; }
+  });
+  ctx.setLines(ctx.lines); toast(n ? `تم خصم قسط السلفة الخارجية لـ ${n} موظف بإجمالي ${fmt(total)}` : 'لا يوجد موظفين عليهم رصيد سلفة خارجية وقسط');
+};
 // العامل الواحد ممكن يشتغل في أكتر من مرحلة: سطر لكل مرحلة، والأسطر المتجاورة لنفس العامل (نفس _g) بتتدمج في الاسم والمسلسل والأجر والسلفة والصافي
 let gSeq = 0;
 const gKey = (l) => (l.employee_id ? (l._g ??= ++gSeq) : null);
@@ -120,7 +133,7 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
       if (k === 'period_from' || k === 'period_to') pullAdvances(ctx);
     },
     cols: 3, header: [dateF, { k: 'period_from', l: 'مدة الأجور: من تاريخ', t: 'date', req: 1 }, { k: 'period_to', l: 'إلى تاريخ', t: 'date', req: 1 }, { k: 'period_name', l: 'اسم المدة', t: 'text', readonly: true, ph: 'يتولّد تلقائياً عند الحفظ (YYYY/01)' }, { ...notesF, wide: false }],
-    tools: [{ label: '⇩ استيراد العمال والسلف من كشوف السلف', run: importAdvanceSheets }],
+    tools: [{ label: '⇩ استيراد العمال والسلف من كشوف السلف', run: importAdvanceSheets }, { label: 'سلف خارجية', run: fillExtInstallments }],
     lines: { title: 'العاملين', scrollX: true, sortable: true, addLabel: '＋ عامل جديد', blank: () => ({ days: 1, _g: ++gSeq }), groupKey: gKey,
       onDelete: (l, i, ctx) => { if (l.employee_id) { const nx = ctx.lines.find((x, j) => j !== i && x.employee_id && x._g === l._g); if (nx) for (const k of ['advance', 'other_additions', 'other_deductions']) nx[k] = Math.round(((Number(nx[k]) || 0) + (Number(l[k]) || 0)) * 100) / 100; } },
       cols: [
@@ -192,9 +205,9 @@ export const externalAdvancesPage = async (root) => {
     balHost.replaceChildren(card('أرصدة سلف الموظفين والعمال', rows.length ? h('div',
       h('div.tbl-bar', h('input.search', { type: 'search', placeholder: 'بحث بالاسم أو الكود…', value: q, oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); const el = balHost.querySelector('input.search'); el.focus(); el.setSelectionRange(q.length, q.length); } }), h('span.grow'), h('span', `${list.length} موظف`)),
       h('div.tbl-wrap', h('table.tbl.compact',
-        h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'رصيد أول المدة', 'سلف خارجية صادرة', 'سلف عمال يومية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
-        h('tbody', list.length ? list.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.daily)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance))))) : [h('tr', h('td', { colSpan: 8 }, 'لا توجد نتائج'))]),
-        h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td.num', fmt(T(list, 'opening'))), h('td.num', fmt(T(list, 'external'))), h('td.num', fmt(T(list, 'daily'))), h('td.num', fmt(T(list, 'deducted'))), h('td.num', h('b', fmt(T(list, 'balance'))))))))) : h('div.note', 'لا توجد أرصدة سلف — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
+        h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'القسط', 'رصيد أول المدة', 'سلف خارجية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
+        h('tbody', list.length ? list.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.installment)), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance))))) : [h('tr', h('td', { colSpan: 8 }, 'لا توجد نتائج'))]),
+        h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td', ''), h('td.num', fmt(T(list, 'opening'))), h('td.num', fmt(T(list, 'external'))), h('td.num', fmt(T(list, 'deducted'))), h('td.num', h('b', fmt(T(list, 'balance'))))))))) : h('div.note', 'لا توجد أرصدة سلف — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
   };
   const load = async () => { rows = await GET('/helpers/external-advances/balances'); draw(); };
   await externalAdvancesDocs(body); await load();
@@ -243,7 +256,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
         const box = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } }); const lab = h('span', allocLabel(l)); box.append(lab);
         if (!ro && classOf(l.employee_id) === 'direct') box.append(h('button.btn.sm', { onclick: () => allocModal(l, () => { lab.replaceChildren(allocLabel(l)); }) }, 'توزيع'));
         return box; } }] },
-    tools: [{ label: 'تحميل كل الشهريين', run: (ctx) => {
+    tools: [{ label: 'سلف خارجية', run: fillExtInstallments }, { label: 'تحميل كل الشهريين', run: (ctx) => {
       const rows = L.employees.filter((e) => e.active && e.emp_type === 'monthly'); if (!rows.length) throw new Error('لا يوجد عاملين شهريين — أضفهم من الإعدادات ← العاملين');
       ctx.setLines(rows.map((e) => ({ employee_id: e.id, base: e.monthly_salary, additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0, ext_advance: 0, allocations: [] })));
     } }],

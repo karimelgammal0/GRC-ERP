@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run, val, AppError, r2 } from '../db.js';
-import { requestPending, ensureStartJob, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
+import { requestPending, ensureStartJob, extBalance, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
 import { stockOf } from '../lib/stock.js';
 import { nextNo, peekNo, audit, acc } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
@@ -228,14 +228,15 @@ export function helperRouter() {
       WHERE i.kind NOT IN ('return','site_in') AND i.status='posted' ORDER BY i.date DESC, i.id DESC LIMIT 300`)));
   // أرصدة سلف الموظفين والعمال: رصيد أول المدة + السلف الخارجية واليومية الصادرة + المخصوم + الرصيد الحالي (من دفتر الأستاذ)
   r.get('/external-advances/balances', async (req, res) => {
-    const advAcc = await acc('acc_employee_advances');
-    const rows = await all(`SELECT e.id employee_id, e.code, e.name, e.emp_type, e.opening_advance opening,
-        COALESCE((SELECT SUM(l.amount) FROM external_advance_lines l JOIN external_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=e.id),0) external,
-        COALESCE((SELECT SUM(l.amount) FROM labor_advance_lines l JOIN labor_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=e.id),0) daily,
-        COALESCE((SELECT SUM(debit-credit) FROM journal_lines WHERE account_id=? AND employee_id=e.id),0) balance
-      FROM employees e WHERE e.active=1 ORDER BY e.code`, advAcc);
-    res.json(rows.map((x) => ({ ...x, opening: r2(x.opening), external: r2(x.external), daily: r2(x.daily), balance: r2(x.balance), deducted: r2(x.opening + x.external + x.daily - x.balance) }))
-      .filter((x) => Math.abs(x.balance) > 0.004));
+    const emps = await all(`SELECT id employee_id, code, name, emp_type, opening_advance opening, ext_installment installment FROM employees WHERE active=1 ORDER BY code`);
+    const out = [];
+    for (const e of emps) {
+      const external = r2(await val(`SELECT COALESCE(SUM(l.amount),0) FROM external_advance_lines l JOIN external_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=?`, e.employee_id));
+      const balance = await extBalance(e.employee_id);
+      if (Math.abs(balance) <= 0.004) continue;
+      out.push({ ...e, opening: r2(e.opening), installment: r2(e.installment), external, balance, deducted: r2(e.opening + external - balance) });
+    }
+    res.json(out);
   });
   // سلف العمال اليومية المصروفة داخل مدة معينة (مجمّعة لكل عامل) + بداية المدة الجديدة (اليوم التالي لنهاية آخر مدة)
   r.get('/labor-advances', async (req, res) => {

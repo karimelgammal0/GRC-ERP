@@ -104,8 +104,8 @@ export const MASTERS = {
     title: 'العاملين', table: 'employees', seq: 'employee',
     fields: [T('name', 'الاسم', 'text', { req: 1 }), T('emp_type', 'نوع العمالة', 'select', { options: [['daily', 'يومية'], ['monthly', 'شهرية']] }),
       T('cost_class', 'تصنيف التكلفة', 'select', { options: CLS }), T('default_stage_id', 'المرحلة الافتراضية (للمباشرة)', 'fk', { ref: 'stages' }),
-      T('daily_rate', 'أجر اليوم', 'number', { def: 0 }), T('monthly_salary', 'المرتب الشهري', 'number', { def: 0 }), T('job_title', 'الوظيفة/الحرفة'), T('phone', 'الهاتف'), T('hire_date', 'تاريخ التعيين', 'date')],
-    cols: ['code', 'name', 'emp_type', 'cost_class', 'default_stage_id', 'daily_rate', 'monthly_salary'], used: [['labor_sheet_lines', 'employee_id'], ['payroll_lines', 'employee_id']],
+      T('daily_rate', 'أجر اليوم', 'number', { def: 0 }), T('monthly_salary', 'المرتب الشهري', 'number', { def: 0 }), T('ext_installment', 'قسط السلفة الخارجية', 'number', { def: 0 }), T('job_title', 'الوظيفة/الحرفة'), T('phone', 'الهاتف'), T('hire_date', 'تاريخ التعيين', 'date')],
+    cols: ['code', 'name', 'emp_type', 'cost_class', 'default_stage_id', 'daily_rate', 'monthly_salary', 'ext_installment'], used: [['labor_sheet_lines', 'employee_id'], ['payroll_lines', 'employee_id']],
   },
 };
 

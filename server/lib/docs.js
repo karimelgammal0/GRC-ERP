@@ -609,9 +609,17 @@ async function assertLeafStage(stage_id, who) {
   if (await get('SELECT 1 FROM stages WHERE parent_id=? AND active=1', stage_id)) throw new AppError(`«${who}»: المرحلة «${await nm('stages', stage_id)}» ليها مراحل فرعية — اختر المرحلة الفرعية`);
 }
 // خصم سلفة خارجية من كشف يومية/رواتب: مينفعش يزيد عن رصيد سلفة الموظف الحالي (الرصيد بيتحسب بعد إلغاء ترحيل نفس الكشف)
+/** رصيد السلفة الخارجية للموظف (من غير سلف العمال اليومية): أول المدة + الصادر − المخصوم في كشوف اليومية والرواتب */
+export async function extBalance(employee_id) {
+  const q = async (sql) => Number(await val(sql, employee_id)) || 0;
+  return r2(await q('SELECT opening_advance FROM employees WHERE id=?')
+    + await q(`SELECT COALESCE(SUM(l.amount),0) FROM external_advance_lines l JOIN external_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=?`)
+    - await q(`SELECT COALESCE(SUM(l.ext_advance),0) FROM labor_sheet_lines l JOIN labor_sheets s ON s.id=l.sheet_id WHERE s.status='posted' AND l.employee_id=?`)
+    - await q(`SELECT COALESCE(SUM(l.ext_advance),0) FROM payroll_lines l JOIN payroll_runs s ON s.id=l.run_id WHERE s.status='posted' AND l.employee_id=?`));
+}
 async function checkExtAdvance(e, amount) {
   if (!(amount > 0)) return;
-  const bal = r2(await val('SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?', await acc('acc_employee_advances'), e.id));
+  const bal = await extBalance(e.id);
   if (amount > bal + 0.004) throw new AppError(`السلفة الخارجية المخصومة من «${e.name}» (${amount}) أكبر من رصيد سلفته (${bal})`);
 }
 DOCS.labor_sheet = {
@@ -769,14 +777,9 @@ DOCS.external_advance = {
     await postJournal({ date: doc.date, source_type: 'external_advance', source_id: doc.id, description: `سلف خارجية ${doc.no}`, lines: out });
   },
   async unpost(cur) {
-    // ممنوع إلغاء/تعديل سلفة اتخصمت (كلها أو جزء منها) من كشف يومية: رصيد سلف العامل كان هيبقى بالسالب
-    const adv = await acc('acc_employee_advances');
+    // ممنوع تعديل/إلغاء سلفة اتخصم منها قسط (كلها أو جزء منها): رصيد السلفة الخارجية للموظف كان هيبقى بالسالب
     for (const l of await all('SELECT * FROM external_advance_lines WHERE advance_id=?', cur.id)) {
-      const bal = r2(await val('SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?', adv, l.employee_id));
-      if (bal - l.amount < -0.004) {
-        const e = await nm('employees', l.employee_id);
-        throw new AppError(`سلفة «${e}» (${r2(l.amount)}) اتخصم منها في كشف يومية — ألغِ الخصم من الكشف أولاً`);
-      }
+      if (r2(await extBalance(l.employee_id) - l.amount) < -0.004) throw new AppError(`سلفة «${await nm('employees', l.employee_id)}» (${r2(l.amount)}) اتخصم منها في كشف يومية/رواتب — ألغِ الخصم من الكشف أولاً`);
     }
     await deleteJournals('external_advance', cur.id);
   },
