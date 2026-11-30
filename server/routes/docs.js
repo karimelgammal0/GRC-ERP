@@ -16,7 +16,7 @@ const VOUCHER_PAGE = { supplier_payment: 'expenses', expense: 'expenses', disbur
 const TYPE_PAGE = { purchase_request: 'purchases.requests', purchase_order: 'purchases.orders', goods_receipt: 'purchases.receipts', purchase_invoice: 'purchases.invoices', purchase_return: 'purchases.returns', stock_adjustment: 'inventory.adjustments', labor_sheet: 'hr.labor', labor_advance: 'hr.labor-advances', external_advance: 'hr.external-advances', payroll: 'hr.payroll', production_log: 'production.log', delivery_note: 'sales.deliveries', client_certificate: 'sales.certificates' };
 const ISSUE_PAGE = { production: 'inventory.issues', overhead: 'inventory.issues', site: 'inventory.site-transfers', site_in: 'inventory.site-transfers', return: 'inventory.returns' };
 /** مفتاح صفحة المستند (حسب نوعه وكوده لو متعدد الصفحات) */
-const pageKey = (type, kind) => (type === 'stock_issue' ? ISSUE_PAGE[kind] : type === 'voucher' ? (VOUCHER_PAGE[kind] ? `finance.${VOUCHER_PAGE[kind]}` : null) : TYPE_PAGE[type]);
+export const pageKey = (type, kind) => (type === 'stock_issue' ? ISSUE_PAGE[kind] : type === 'voucher' ? (VOUCHER_PAGE[kind] ? `finance.${VOUCHER_PAGE[kind]}` : null) : TYPE_PAGE[type]);
 const typePages = (type) => (type === 'stock_issue' ? [...new Set(Object.values(ISSUE_PAGE))] : type === 'voucher' ? [...new Set(Object.values(VOUCHER_PAGE))].map((x) => `finance.${x}`) : [TYPE_PAGE[type]]);
 const MULTI = new Set(['stock_issue', 'voucher']);
 const kindOf = async (type, id) => (MULTI.has(type) ? await val(`SELECT kind FROM ${DOCS[type].table} WHERE id=?`, id) : null);

@@ -39,9 +39,38 @@ function lowStockCard(items) {
   const c = card('تنبيهات المخزون', host); const head = c.firstChild; if (head && head.appendChild) { head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.alignItems = 'center'; head.appendChild(more); } else c.appendChild(more);
   return c;
 }
+// بحث شامل: الصفحات والأزرار (من فهرس الواجهة) + المستندات والتكويد (من السيرفر) — كل نتيجة رابط يفتح الشاشة
+function globalSearch() {
+  const box = h('div', { style: { position: 'relative', maxWidth: '640px', margin: '0 auto 14px' } });
+  const list = h('div', { style: { display: 'none', position: 'absolute', insetInline: '0', top: '100%', zIndex: '30', background: 'var(--card, #fff)', border: '1px solid var(--line, #e2e8f0)', borderRadius: '12px', boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: '60vh', overflow: 'auto', marginTop: '4px' } });
+  let seq = 0, timer = null, items = [];
+  const input = h('input.search', { type: 'search', placeholder: '🔍 ابحث في البرنامج: صفحة، مستند (رقم)، صنف، مشروع، مورد، عامل…', style: { width: '100%', fontSize: '15px', padding: '11px 14px' } });
+  const hide = () => { list.style.display = 'none'; };
+  const draw = (rows, q) => {
+    items = rows;
+    if (!rows.length) { list.replaceChildren(h('div.muted', { style: { padding: '14px' } }, q ? 'لا توجد نتائج' : '')); list.style.display = q ? '' : 'none'; return; }
+    const groups = [...new Set(rows.map((r) => r.group))];
+    list.replaceChildren(...groups.flatMap((g) => [h('div', { style: { padding: '6px 14px', fontSize: '12px', fontWeight: '700', color: 'var(--ink2, #64748b)', background: 'var(--bg, #f1f5f9)' } }, g),
+      ...rows.filter((r) => r.group === g).map((r) => h('a', { href: r.href, onclick: () => { hide(); input.value = ''; }, style: { display: 'flex', justifyContent: 'space-between', gap: '10px', padding: '8px 14px', textDecoration: 'none', color: 'inherit', borderBottom: '1px solid var(--line, #f1f5f9)' } }, h('span', r.label), h('span.muted', r.sub || '')))]));
+    list.style.display = '';
+  };
+  const run = async () => {
+    const q = input.value.trim(); const my = ++seq;
+    if (q.length < 2) { hide(); return; }
+    const ql = q.toLowerCase();
+    const pages = APP.catalog().filter((c) => c.label.toLowerCase().includes(ql)).slice(0, 8).map((c) => ({ group: c.isNew ? 'إضافة جديد' : 'الصفحات', label: (c.isNew ? '＋ ' : '') + c.label, sub: c.group, href: c.href }));
+    draw(pages, '');
+    try { const r = await GET('/search', { q }); if (my !== seq) return; draw([...pages, ...r], q); } catch { if (my === seq) draw(pages, q); }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && items[0]) { location.hash = items[0].href; hide(); input.value = ''; } if (e.key === 'Escape') hide(); });
+  document.addEventListener('click', (e) => { if (!box.contains(e.target)) hide(); });
+  box.append(input, list);
+  return box;
+}
 export async function dashboardPage(root) {
   const d = await GET('/reports/dashboard'); const mc = Object.fromEntries(d.month_cost.map((x) => [x.cost_type, x.amt]));
-  root.replaceChildren(pageHead('لوحة التحكم'), quickAccessCard(),
+  root.replaceChildren(pageHead('لوحة التحكم'), globalSearch(), quickAccessCard(),
     h('div.kpis', kpi('قيمة المخزون', fmt(d.stock_value), d.low_stock ? `${d.low_stock} صنف تحت الحد الأدنى` : '', d.low_stock ? 'warn' : ''), kpi('مستحق للموردين', fmt(d.ap_total), d.overdue_ap ? `متأخر: ${fmt(d.overdue_ap)}` : '', d.overdue_ap ? 'warn' : ''), kpi('رصيد عهد', fmt(d.custody)),
       kpi(`تكلفة ${d.month}`, fmt((mc.material || 0) + (mc.labor || 0) + (mc.expense || 0)), `أصناف ${fmt(mc.material || 0)} · عمالة ${fmt(mc.labor || 0)} · مصروفات ${fmt(mc.expense || 0)}`)),
     h('div.grid2', card('التكلفة حسب المرحلة (كل المشاريع)', bars(d.by_stage)), card('أعلى المشروعات تكلفة', bars(d.top_projects))),

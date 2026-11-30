@@ -8,7 +8,7 @@ const fieldDefs = (M) => M.fields.map((f) => ({
 const MASTER_PAGE = { units: 'units', material_categories: 'categories', materials: 'materials', warehouses: 'warehouses', clients: 'clients', projects: 'projects', project_items: 'project-items', stages: 'stages', finished_types: 'finished-types', sites: 'sites', suppliers: 'suppliers', treasuries: 'treasuries', custodians: 'custodians', expense_categories: 'expense-cats', employees: 'employees' };
 /** شاشة تكويد عامة مبنية من مواصفات السيرفر */
 export function masterPage(name, opts = {}) {
-  return async (root) => {
+  return async (root, params = {}) => {
     const M = META.masters[name]; const title = opts.title || M.title;
     const P = opts.perm || `settings.${MASTER_PAGE[name]}`; const canC = can(P + '.create'), canE = can(P + '.edit'), canD = can(P + '.delete');
     let showInactive = opts.showInactive ?? (name === 'stages'); let filterVal = {};   // المراحل: المعطّل يظهر بعلامة «معطّل» افتراضياً
@@ -75,6 +75,7 @@ export function masterPage(name, opts = {}) {
       h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('input', { type: 'checkbox', checked: showInactive, onchange: (e) => { showInactive = e.target.checked; load(); } }), 'إظهار المعطّل'));
     root.replaceChildren(pageHead(title, name === 'project_items' && canC ? h('button.btn', { onclick: downloadTemplate }, '⬇ نموذج Excel') : null, name === 'project_items' && canC ? h('button.btn', { onclick: () => fileIn.click() }, '⬆ رفع من Excel') : null, canC ? h('button.btn.primary', { onclick: () => edit(null) }, '＋ جديد') : null), opts.note ? h('div.note', opts.note) : null, fileIn, bar, tableHost);
     await load();
+    if (params.q) { const el = tableHost.querySelector('input.search'); if (el) { el.value = params.q; el.dispatchEvent(new Event('input')); } }   // جاي من البحث الشامل
   };
 }
 

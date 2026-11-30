@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { all, get, run, val, tx, insertRow, updateRow, AppError, r2 } from '../db.js';
 import { allSettings, setSetting, ACC_KEYS, audit, getSetting, DEFAULT_SEQUENCES } from '../lib/core.js';
 import { applyOpening, lockOpening, unlockOpening, openingLocked } from '../lib/opening.js';
-import { MASTERS, withLinks } from './masters.js';
+import { MASTERS, PAGE_OF, withLinks } from './masters.js';
+import { pageKey } from './docs.js';
 import { hashPassword, checkPassword } from '../lib/seed.js';
 import { COST_CLASS, VOUCHER_KINDS } from '../lib/docs.js';
 import { CATALOG, userPerms, can, need, cleanPerms, modulesOf, maskEmployees } from '../lib/perms.js';
@@ -40,6 +41,33 @@ export async function authRoutes() {
 export async function systemRouter() {
   const r = Router();
   await r.post('/logout', async (req, res) => { await run('DELETE FROM sessions WHERE token=?', req.token); res.setHeader('Set-Cookie', `sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secureCookie(req)}`); res.json({ ok: true }); });
+  // بحث شامل: مستندات (بالرقم أو الملاحظات) + سجلات التكويد (بالاسم أو الكود) — بحسب صلاحيات المستخدم
+  const DOC_LABELS = [['purchase_request', 'purchase_requests', 'طلب شراء'], ['purchase_order', 'purchase_orders', 'أمر توريد'], ['goods_receipt', 'goods_receipts', 'إذن استلام'], ['purchase_invoice', 'purchase_invoices', 'فاتورة شراء'],
+    ['purchase_return', 'purchase_returns', 'مرتجع شراء'], ['stock_issue', 'stock_issues', 'إذن مخزن'], ['stock_adjustment', 'stock_adjustments', 'جرد وتسوية'], ['labor_sheet', 'labor_sheets', 'كشف يومية'], ['labor_advance', 'labor_advances', 'سلف عمال يومية'],
+    ['external_advance', 'external_advances', 'سلفة خارجية'], ['payroll', 'payroll_runs', 'كشف رواتب'], ['voucher', 'vouchers', 'سند'], ['production_log', 'production_logs', 'سجل إنتاج'], ['delivery_note', 'delivery_notes', 'إذن تسليم'], ['client_certificate', 'client_certificates', 'مستخلص']];
+  r.get('/search', async (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60); const out = [];
+    if (q.length < 2) return res.json(out);
+    const like = `%${q.replace(/[\\%_]/g, '')}%`;
+    for (const [type, table, label] of DOC_LABELS) {
+      try {
+        const rows = await all(`SELECT id, no, date, status${['stock_issue', 'voucher'].includes(type) ? ', kind' : ''} FROM ${table} WHERE LOWER(no) LIKE ? OR LOWER(COALESCE(notes,'')) LIKE ? ORDER BY date DESC, id DESC LIMIT 5`, like, like);
+        for (const d of rows) {
+          const key = pageKey(type, d.kind); if (!key || !can(req.user, key)) continue;
+          const [mod, page] = key.split('.');
+          out.push({ group: label, label: d.no, sub: `${d.date || ''}${d.status === 'void' ? ' — ملغي' : ''}`, href: `#/${mod}/${page}?id=${d.id}` });
+        }
+      } catch { /* جدول غير موجود في هذه النسخة */ }
+    }
+    for (const [name, M] of Object.entries(MASTERS)) {
+      const page = PAGE_OF[name]; if (!page || !can(req.user, `settings.${page}`)) continue;
+      try {
+        const rows = await all(`SELECT id, code, name FROM ${M.table} WHERE LOWER(COALESCE(name,'')) LIKE ? OR LOWER(COALESCE(code,'')) LIKE ? ORDER BY name LIMIT 6`, like, like);
+        for (const d of rows) out.push({ group: M.title, label: d.name, sub: d.code || '', href: `#/settings/${page}?q=${encodeURIComponent(d.name)}` });
+      } catch { /* جدول بدون الأعمدة دي */ }
+    }
+    res.json(out.slice(0, 60));
+  });
   r.get('/me', async (req, res) => { const { pass_hash, ...u } = req.user; const perms = [...userPerms(req.user)]; res.json({ ...u, my_jobs: (await all(`SELECT m.module, m.name FROM user_jobs uj JOIN module_jobs m ON m.id=uj.job_id WHERE uj.user_id=?`, u.id)).map((j) => `${j.module}:${j.name}`), perms, modules: [...new Set(perms.map((k) => k.split('.')[0]))] }); });
   // الوصول السريع في لوحة التحكم: قائمة مفاتيح صفحات/أزرار لكل مستخدم (null = الافتراضي)
   await r.put('/me/shortcuts', async (req, res) => {
