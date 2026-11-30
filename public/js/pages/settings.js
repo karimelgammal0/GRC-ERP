@@ -121,7 +121,7 @@ export async function sequencesPage(root) {
 // ------------------------------------------------------------
 export async function openingPage(root) {
   let data = await GET('/opening'); const me = META.me;
-  const edits = { stock: {}, fg: {}, suppliers: {}, treasuries: {}, custodians: {} };
+  const edits = { stock: {}, fg: {}, suppliers: {}, treasuries: {}, custodians: {}, advances: {} };
   let tab = 'stock'; let q = ''; let onlyNonZero = false;
   const host = h('div');
   const dateInp = fieldInput({ t: 'date' }, data.date);
@@ -133,6 +133,7 @@ export async function openingPage(root) {
     suppliers: Object.entries(edits.suppliers).map(([id, v]) => ({ id: Number(id), opening_balance: v })),
     treasuries: Object.entries(edits.treasuries).map(([id, v]) => ({ id: Number(id), opening_balance: v })),
     custodians: Object.entries(edits.custodians).map(([id, v]) => ({ id: Number(id), opening_balance: v })),
+    advances: Object.entries(edits.advances).map(([id, v]) => ({ id: Number(id), opening_balance: v })),
   });
   const saveOnly = async () => { await PUT('/opening', collect()); for (const k of Object.keys(edits)) edits[k] = {}; data = await GET('/opening'); };
   const draw = () => {
@@ -174,12 +175,12 @@ export async function openingPage(root) {
               uc, h('td', h('input', { type: 'text', value: r.note || '', disabled: dis, style: { width: '180px' }, oninput: (e) => upd('note', e.target.value) })));
           })))));
     } else {
-      const key = tab; const label = { suppliers: 'رصيد مستحق للمورد (دائن)', treasuries: 'رصيد الخزينة/البنك', custodians: 'رصيد العهدة بذمة صاحبها' }[key];
-      content = h('div', h('div.note', key === 'suppliers' ? 'الأرصدة المستحقة للموردين أول المدة — موجب = علينا للمورد.' : key === 'treasuries' ? 'الرصيد النقدي أو البنكي أول المدة.' : 'العهد المصروفة ولم تُسوَّ بعد أول المدة.'),
+      const key = tab; const label = { suppliers: 'رصيد مستحق للمورد (دائن)', treasuries: 'رصيد الخزينة/البنك', custodians: 'رصيد العهدة بذمة صاحبها', advances: 'رصيد السلفة بذمة الموظف (مدين)' }[key];
+      content = h('div', h('div.note', key === 'suppliers' ? 'الأرصدة المستحقة للموردين أول المدة — موجب = علينا للمورد.' : key === 'advances' ? 'سلف الموظفين أول المدة (عمال يومية وشهريين): المبلغ المسلَّف ولم يُخصم بعد — موجب = على الموظف. بيتخصم بعد كده من كشف اليومية.' : key === 'treasuries' ? 'الرصيد النقدي أو البنكي أول المدة.' : 'العهد المصروفة ولم تُسوَّ بعد أول المدة.'),
         h('div.tbl-wrap', h('table.tbl', h('thead', h('tr', ['الكود', 'الاسم', label].map((x) => h('th', x)))),
           h('tbody', data[key].map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', h('input', { type: 'number', step: 'any', value: r.opening_balance, disabled: dis, style: { width: '160px' }, oninput: (e) => { edits[key][r.id] = Number(e.target.value) || 0; } }))))))));
     }
-    host.replaceChildren(h('div.chips', [['stock', 'المخزون'], ['fg', 'مخزن الإنتاج التام'], ['suppliers', 'الموردين'], ['treasuries', 'الخزن والبنوك'], ['custodians', 'العهد']].map(([k, l]) => h('button.chip' + (tab === k ? '.on' : ''), { onclick: () => { tab = k; draw(); } }, l))), content);
+    host.replaceChildren(h('div.chips', [['stock', 'المخزون'], ['fg', 'مخزن الإنتاج التام'], ['suppliers', 'الموردين'], ['treasuries', 'الخزن والبنوك'], ['custodians', 'العهد'], ['advances', 'السلف الخارجية']].map(([k, l]) => h('button.chip' + (tab === k ? '.on' : ''), { onclick: () => { tab = k; draw(); } }, l))), content);
   };
   const apply = guard(async () => {
     await saveOnly(); const r = await POST('/opening/apply');

@@ -49,6 +49,8 @@ export async function applyOpening(user) {
     for (const s of await all('SELECT id, opening_balance b FROM suppliers WHERE opening_balance<>0')) s.b > 0 ? push(await acc('acc_ap'), 0, r2(s.b), { supplier_id: s.id }) : push(await acc('acc_ap'), r2(-s.b), 0, { supplier_id: s.id });
     for (const t of await all('SELECT id, account_id, opening_balance b FROM treasuries WHERE opening_balance<>0')) t.b > 0 ? push(t.account_id, r2(t.b), 0, { treasury_id: t.id }) : push(t.account_id, 0, r2(-t.b), { treasury_id: t.id });
     for (const c of await all('SELECT id, opening_balance b FROM custodians WHERE opening_balance<>0')) c.b > 0 ? push(await acc('acc_custody'), r2(c.b), 0, { custodian_id: c.id }) : push(await acc('acc_custody'), 0, r2(-c.b), { custodian_id: c.id });
+    // سلف الموظفين (يومية وشهريين) أول المدة: مدين على حساب سلف العاملين بالعامل — وبتتخصم بعد كده من كشوف اليومية/الرواتب
+    for (const e of await all('SELECT id, opening_advance b FROM employees WHERE opening_advance<>0')) e.b > 0 ? push(await acc('acc_employee_advances'), r2(e.b), 0, { employee_id: e.id }) : push(await acc('acc_employee_advances'), 0, r2(-e.b), { employee_id: e.id });
     const plug = r2(dr - cr);
     if (lines.length) {
       if (plug > 0) push(await acc('acc_opening_equity'), 0, plug); else if (plug < 0) push(await acc('acc_opening_equity'), -plug, 0);

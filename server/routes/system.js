@@ -115,6 +115,7 @@ export async function systemRouter() {
     suppliers: await all('SELECT id, code, name, opening_balance FROM suppliers WHERE active=1 ORDER BY code'),
     treasuries: await all('SELECT id, code, name, opening_balance FROM treasuries WHERE active=1 ORDER BY code'),
     custodians: await all('SELECT id, code, name, opening_balance FROM custodians WHERE active=1 ORDER BY code'),
+    advances: await all(`SELECT id, code, name || CASE emp_type WHEN 'daily' THEN ' (يومية)' ELSE ' (شهري)' END name, opening_advance opening_balance FROM employees WHERE active=1 ORDER BY code`),
   }));
   r.put('/opening', async (req, res) => {
     need(req.user, 'settings.opening.edit');
@@ -138,6 +139,7 @@ export async function systemRouter() {
       }
       for (const [key, table] of [['suppliers', 'suppliers'], ['treasuries', 'treasuries'], ['custodians', 'custodians']])
         for (const x of b[key] || []) await run(`UPDATE ${table} SET opening_balance=? WHERE id=?`, r2(Number(x.opening_balance) || 0), x.id);
+      for (const x of b.advances || []) await run('UPDATE employees SET opening_advance=? WHERE id=?', r2(Number(x.opening_balance) || 0), x.id);
       if (b.date) await setSetting('opening_date', b.date);
     });
     res.json({ ok: true });

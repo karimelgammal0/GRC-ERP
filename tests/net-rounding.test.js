@@ -60,4 +60,15 @@ ok(rej, 'اليومية بترفض التحميل على مرحلة رئيسية
 const e6 = await insertRow('employees', { code: 'E-R6', name: 'مباشر شهري 2', emp_type: 'monthly', cost_class: 'direct', monthly_salary: 3000, default_stage_id: s1 }, ['code', 'name', 'emp_type', 'cost_class', 'monthly_salary', 'default_stage_id']);
 let rej2 = false; try { await saveDoc('payroll', { month: '2026-10', date: '2026-10-31', lines: [{ employee_id: e6, base: 3000, allocations: [{ stage_id: par, percent: 100 }] }] }, null, U); } catch (err) { rej2 = /فرعية/.test(err.message); }
 ok(rej2, 'الرواتب بترفض التوزيع على مرحلة رئيسية ليها فرعية');
+// الأرصدة الافتتاحية ← السلف الخارجية (سلف الموظفين يومية/شهريين)
+const { applyOpening } = await import('../server/lib/opening.js');
+const { setSetting } = await import('../server/lib/core.js');
+await setSetting('opening_date', '2026-11-01');
+await run('UPDATE employees SET opening_advance=? WHERE id=?', 750.5, e6);
+await run('UPDATE employees SET opening_advance=? WHERE id=?', 300, e5);
+await applyOpening(U);
+const { acc: accOf } = await import('../server/lib/core.js');
+const advAcc = await accOf('acc_employee_advances');
+const empBal = async (id) => Number(await val(`SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?`, advAcc, id));
+ok(Math.abs(await empBal(e6) - 750.5) < 0.005 && Math.abs(await empBal(e5) - 300) < 0.005, 'سلف الموظفين الافتتاحية اتسجلت بالعامل');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

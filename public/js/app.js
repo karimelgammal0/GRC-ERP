@@ -69,7 +69,7 @@ function shell() {
       h('div.nav-title', { onclick: () => { if (g.direct) { location.hash = `#/${g.id}/${g.items[0][0]}`; return; } open.has(g.id) ? open.delete(g.id) : open.add(g.id); draw(); } }, h('span.ico', g.ico), g.title, g.direct ? null : h('span.chev', '◀')),
       g.direct ? null : h('div.nav-items', g.items.filter(([k, , , hid]) => !hid && pageOk(g, k)).map(([k, t, fn]) => h('a' + (fn ? '' : '.soon') + (cur.mod === g.id && cur.page === k ? '.active' : ''), { href: fn ? `#/${g.id}/${k}` : '#' }, t))))));
   };
-  root.replaceChildren(h('div#app', h('aside.side', h('div', { style: { padding: '18px 16px 8px', fontWeight: 800, fontSize: '17px', color: '#fff' } }, 'مصنع GRC'), nav,
+  root.replaceChildren(h('div#app', h('aside.side', h('div', { style: { padding: '18px 12px 8px', fontWeight: 800, fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' } }, 'سيف لصناعة مواد البناء'), nav,
     h('div.side-foot', h('div', META.me.name || META.me.username), h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px' } }, h('button', { onclick: () => changePassword(false) }, 'كلمة المرور'), h('button', { onclick: async () => { await POST('/logout'); location.hash = ''; loginView(); } }, 'خروج')))), view));
   const mbar = h('header.mbar'), tabbar = h('nav.tabbar');
   root.prepend(mbar); root.append(tabbar);
@@ -81,7 +81,7 @@ function shell() {
     const pageTitle = cur.mod === 'menu' ? (cur.page === 'more' ? 'المزيد' : g?.title) : (g?.items.find((i) => i[0] === cur.page)?.[1] || g?.title);
     mbar.replaceChildren(
       onMenuRoot ? h('span.mb-logo', 'GRC') : h('button.mb-back', { onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/menu/' + (g?.id || 'more'))) }, '›'),
-      h('div.mb-title', pageTitle || 'مصنع GRC'));
+      h('div.mb-title', pageTitle || 'سيف لصناعة مواد البناء'));
     tabbar.replaceChildren(...TABS.filter(([id]) => id === 'more' || NAV.some((x) => x.id === id && groupOk(x))).map(([id, ico, t, href]) => h('a' + (id === tabId ? '.on' : ''), { href }, h('span.t-ico', ico), t)));
   };
   const origDraw = draw;
