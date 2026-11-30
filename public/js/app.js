@@ -47,6 +47,8 @@ const NAV = [
 // صلاحية الصفحة: 'dashboard.home' للوحة التحكم، 'permissions' للمدير بس، والباقي بمفتاح module.page
 const pageOk = (g, k) => g.id === 'dashboard' ? can('dashboard.home') : (g.id === 'finance' && k === 'vouchers' ? ['custody', 'expenses', 'other'].some((x) => can(`finance.${x}`)) : false) || (g.admin ? META.me.role === 'admin' : can(`${g.id}.${k}`));
 const groupOk = (g) => g.items.some(([k, , fn]) => fn && pageOk(g, k));
+// أول صفحة متاحة فعلياً للمستخدم في موديول (مش أول عنصر في القائمة بالظبط، عشان لو معندوش صلاحية عليه)
+const firstPage = (g) => (g && (g.items.find(([k, , fn, hid]) => fn && !hid && pageOk(g, k))?.[0] || g.items[0][0]));
 const open = new Set(['dashboard']);
 
 function loginView(msg) {
@@ -66,7 +68,7 @@ function shell() {
   const draw = () => {
     const cur = parse(); // الصفحة الحالية بتتحسب عند كل رسم عشان التظليل يتبع الصفحة المفتوحة
     nav.replaceChildren(...NAV.filter(groupOk).map((g) => h('div.nav-group' + (open.has(g.id) ? '.open' : ''),
-      h('div.nav-title', { onclick: () => { if (g.direct) { location.hash = `#/${g.id}/${g.items[0][0]}`; return; } open.has(g.id) ? open.delete(g.id) : open.add(g.id); draw(); } }, h('span.ico', g.ico), g.title, g.direct ? null : h('span.chev', '◀')),
+      h('div.nav-title', { onclick: () => { if (g.direct) { location.hash = `#/${g.id}/${firstPage(g)}`; return; } open.has(g.id) ? open.delete(g.id) : open.add(g.id); draw(); } }, h('span.ico', g.ico), g.title, g.direct ? null : h('span.chev', '◀')),
       g.direct ? null : h('div.nav-items', g.items.filter(([k, , , hid]) => !hid && pageOk(g, k)).map(([k, t, fn]) => h('a' + (fn ? '' : '.soon') + (cur.mod === g.id && cur.page === k ? '.active' : ''), { href: fn ? `#/${g.id}/${k}` : '#' }, t))))));
   };
   root.replaceChildren(h('div#app', h('aside.side', h('div', { style: { padding: '18px 12px 8px', fontWeight: 800, fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' } }, 'سيف لصناعة مواد البناء'), nav,
@@ -106,7 +108,7 @@ function menuScreen(view, id) {
 }
 function parse() {
   const [path, qs] = (location.hash.slice(1) || '/dashboard/home').split('?'); let [, mod, page] = path.split('/'); if (mod === 'sales' && page === 'fg-stock') mod = 'production';
-  return { mod: mod || 'dashboard', page: page || NAV.find((g) => g.id === (mod || 'dashboard'))?.items[0][0], params: Object.fromEntries(new URLSearchParams(qs || '')) };
+  return { mod: mod || 'dashboard', page: page || firstPage(NAV.find((g) => g.id === (mod || 'dashboard'))), params: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
 // فهرس الصفحات والأزرار المتاحة للمستخدم (لوحة الوصول السريع)
 function buildCatalog() {
