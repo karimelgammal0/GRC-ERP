@@ -164,7 +164,7 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
   },
 });
 
-export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, afterTable: () => balHost,
+export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, beforeTable: () => balHost,
   type: 'external_advance', title: 'سلف خارجية', noun: 'سلفة', newLabel: 'سلفة جديدة',
   note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في أرصدة السلف فوق.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
@@ -184,17 +184,21 @@ export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lo
 // صفحة «سلف خارجية»: أرصدة السلف السابقة للموظفين والعمال فوق، وتحتها بيان السلف الصادرة وإضافة سلفة جديدة
 const balHost = h('div');
 export const externalAdvancesPage = async (root) => {
-  const top = balHost; const body = h('div'); root.replaceChildren(body);
-  const drawBalances = async () => {
-    const rows = await GET('/helpers/external-advances/balances');
-    const T = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-    top.replaceChildren(card('أرصدة سلف الموظفين والعمال', rows.length ? h('div.tbl-wrap', h('table.tbl.compact',
-      h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'رصيد أول المدة', 'سلف خارجية صادرة', 'سلف عمال يومية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
-      h('tbody', rows.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.daily)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance)))))),
-      h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td.num', fmt(T('opening'))), h('td.num', fmt(T('external'))), h('td.num', fmt(T('daily'))), h('td.num', fmt(T('deducted'))), h('td.num', h('b', fmt(T('balance')))))))) : h('div.note', 'لا توجد أرصدة سلف بعد — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
+  const body = h('div'); root.replaceChildren(body); root.classList.add('ctr-tbl');
+  let rows = []; let q = '';
+  const T = (list, k) => list.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const draw = () => {
+    const list = rows.filter((r) => !q || `${r.code} ${r.name}`.toLowerCase().includes(q));
+    balHost.replaceChildren(card('أرصدة سلف الموظفين والعمال', rows.length ? h('div',
+      h('div.tbl-bar', h('input.search', { type: 'search', placeholder: 'بحث بالاسم أو الكود…', value: q, oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); const el = balHost.querySelector('input.search'); el.focus(); el.setSelectionRange(q.length, q.length); } }), h('span.grow'), h('span', `${list.length} موظف`)),
+      h('div.tbl-wrap', h('table.tbl.compact',
+        h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'رصيد أول المدة', 'سلف خارجية صادرة', 'سلف عمال يومية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
+        h('tbody', list.length ? list.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.daily)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance))))) : [h('tr', h('td', { colSpan: 8 }, 'لا توجد نتائج'))]),
+        h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td.num', fmt(T(list, 'opening'))), h('td.num', fmt(T(list, 'external'))), h('td.num', fmt(T(list, 'daily'))), h('td.num', fmt(T(list, 'deducted'))), h('td.num', h('b', fmt(T(list, 'balance'))))))))) : h('div.note', 'لا توجد أرصدة سلف — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
   };
-  await externalAdvancesDocs(body); await drawBalances();
-  root.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => { drawBalances().catch(() => {}); }, 1200); });
+  const load = async () => { rows = await GET('/helpers/external-advances/balances'); draw(); };
+  await externalAdvancesDocs(body); await load();
+  root.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => { load().catch(() => {}); }, 1200); });
 };
 
 // ---------------- كشف الرواتب الشهرية ----------------

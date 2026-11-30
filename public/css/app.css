@@ -344,3 +344,6 @@ table.perm td.pg { width: 34%; font-weight: 600; } table.perm label.act { displa
 option.kc-t-grc, input.kc-t-grc { color: #1d4ed8; font-weight: 600; }
 option.kc-t-grp, input.kc-t-grp { color: #c2410c; font-weight: 600; }
 option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
+
+/* صفحة بجداول كلها متوسّطة (سلف خارجية) */
+.ctr-tbl .tbl th, .ctr-tbl .tbl td, .ctr-tbl .tbl td.num { text-align: center; }
