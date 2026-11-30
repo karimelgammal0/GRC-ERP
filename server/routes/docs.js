@@ -228,6 +228,7 @@ export function helperRouter() {
       WHERE i.kind NOT IN ('return','site_in') AND i.status='posted' ORDER BY i.date DESC, i.id DESC LIMIT 300`)));
   // أرصدة سلف الموظفين والعمال: رصيد أول المدة + السلف الخارجية واليومية الصادرة + المخصوم + الرصيد الحالي (من دفتر الأستاذ)
   r.get('/external-advances/balances', async (req, res) => {
+    need(req.user, ['hr.external-advances', 'hr.labor', 'hr.payroll'], 'ليس لديك صلاحية على أرصدة السلف');
     const emps = await all(`SELECT id employee_id, code, name, emp_type, opening_advance opening, ext_installment installment FROM employees WHERE active=1 ORDER BY code`);
     const out = [];
     for (const e of emps) {

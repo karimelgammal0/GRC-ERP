@@ -94,4 +94,24 @@ ok(Number(await val('SELECT total FROM labor_sheets WHERE id=?', sid3)) === 150 
 const { extBalance } = await import('../server/lib/docs.js');
 ok(Math.abs(await extBalance(e5) - 450) < 0.005, 'رصيد السلفة الخارجية = 450 من غير سلف اليومية');
 ok(Math.abs(await extBalance(e6) - (750.5 + 500 - 400)) < 0.005, 'رصيد الموظف الشهري بعد الخصم');
+
+// ---- مراجعة محاسبية شاملة: كل القيود متزنة، ورصيد حساب سلف الموظفين في الأستاذ لكل موظف = السلف الخارجية + سلف اليومية المتبقية
+const unbal = await all('SELECT e.id FROM journal_entries e JOIN journal_lines j ON j.entry_id=e.id GROUP BY e.id HAVING ABS(SUM(j.debit)-SUM(j.credit))>0.005');
+ok(unbal.length === 0, 'كل القيود متزنة (مدين = دائن)');
+if (advAcc) {
+  for (const emp of await all('SELECT id, name FROM employees')) {
+    const gl = Number(await val('SELECT COALESCE(SUM(j.debit-j.credit),0) FROM journal_lines j WHERE j.account_id=? AND j.employee_id=?', advAcc, emp.id));
+    const daily = Number(await val(`SELECT COALESCE(SUM(l.amount),0) FROM labor_advance_lines l JOIN labor_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=?`, emp.id))
+      - Number(await val(`SELECT COALESCE(SUM(l.advance),0) FROM labor_sheet_lines l JOIN labor_sheets s ON s.id=l.sheet_id WHERE s.status='posted' AND l.employee_id=?`, emp.id));
+    ok(Math.abs(gl - (await extBalance(emp.id) + daily)) < 0.005, `رصيد الأستاذ للسلف = الخارجية + اليومية (${emp.name}: ${gl})`);
+  }
+} else console.log('  (تخطي مطابقة الأستاذ: حساب السلف غير موجود بهذا الاستعلام)');
+// ---- الصلاحيات: صفحة السلف الخارجية + أقفال إعادة الفتح + إخفاء القسط/الرصيد الافتتاحي عمّن لا يرى المرتبات
+const P = await import('../server/lib/perms.js');
+ok(P.ALL_KEYS.includes('hr.external-advances') && P.ALL_KEYS.includes('hr.external-advances.reopen') && P.ALL_KEYS.includes('hr.payroll.reopen'), 'مفاتيح صلاحيات السلف الخارجية وإعادة الفتح موجودة');
+const legacy = P.userPerms({ role: 'user', modules: JSON.stringify(['hr']) });
+ok(legacy.has('hr.external-advances') && legacy.has('hr.external-advances.create') && !legacy.has('hr.external-advances.reopen') && !legacy.has('hr.payroll.reopen'), 'المستخدم القديم بموديول HR: يشوف السلف الخارجية بدون إعادة الفتح');
+const noHr = { role: 'user', modules: JSON.stringify(['inventory']) };
+ok(!P.canSeeSalaries(noHr) && P.maskEmployees([{ id: 1, ext_installment: 500, opening_advance: 900, daily_rate: 100 }], noHr)[0].ext_installment === 0, 'القسط والرصيد الافتتاحي مخفيين عن غير الموارد البشرية');
+ok(P.canSeeSalaries({ role: 'user', perms: JSON.stringify(['hr.external-advances']) }), 'صلاحية السلف الخارجية بتكفي لرؤية بيانات الموظفين المالية');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
