@@ -46,15 +46,17 @@ export function phase3Router() {
     }
     if (missing.length) throw new AppError(`البنود دي مش موجودة في بنود المشروع «${project.name}» (تأكد من الاسم في الإعدادات ← بنود المشروعات): ${missing.join('، ')}`);
     if (noArea.length) throw new AppError(`لازم تحدد المتر المسطح (area_m2) للبنود دي الأول في الإعدادات ← بنود المشروعات: ${noArea.join('، ')}`);
-    const created = [];
+    const created = []; const skipped = [];
     for (let di = 0; di < SHALALAT_IMPORT.dates.length; di++) {
       const date = SHALALAT_IMPORT.dates[di];
+      // حماية من التكرار لو اتضغط الزرار أكتر من مرة بالغلط: لو فيه سجل إنتاج (مش ملغي) على نفس المشروع والتاريخ، نتخطاه
+      if (await get(`SELECT 1 FROM production_logs WHERE project_id=? AND date=? AND status<>'void'`, project.id, date)) { skipped.push(date); continue; }
       const lines = Object.entries(SHALALAT_IMPORT.items).filter(([, qs]) => Number(qs[di]) > 0).map(([name, qs]) => ({ item_id: itemIds[name], qty: Number(qs[di]) }));
       if (!lines.length) continue;
       const doc = await P3.saveDraftProductionLog({ date, project_id: project.id, notes: 'مستورد من شيت متابعة الإنتاج اليومي — في انتظار اعتماد مدير المصنع', lines }, req.user);
       created.push({ no: doc.no, date, lines: lines.length, qty: lines.reduce((s, l) => s + l.qty, 0) });
     }
-    res.json({ project: project.name, created });
+    res.json({ project: project.name, created, skipped });
   });
   return r;
 }
