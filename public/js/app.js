@@ -9,6 +9,8 @@ import * as rep from './pages/reports.js';
 import * as cst from './pages/costs.js';
 import * as sal from './pages/sales.js';
 import { dashboardPage } from './pages/dashboard.js';
+import { initKindColors } from './kind-colors.js';
+initKindColors();
 
 const root = document.getElementById('root');
 const M = (n, o) => masterPage(n, o);

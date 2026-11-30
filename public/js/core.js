@@ -1,3 +1,4 @@
+import { kindHtml, KIND_PRINT_CSS } from './kind-colors.js';
 // ============================================================
 //  مكونات الواجهة المشتركة (بدون أي مكتبات خارجية)
 // ============================================================
@@ -241,8 +242,9 @@ export const tag = (txt) => h('span.tag', txt);
 
 /** طباعة مستند بشكل رسمي (رأس الشركة + بيانات + جدول بنود + إمضاءات) عبر iframe مخفي */
 export function printSheet({ title, no, date, meta = [], cols = [], rows = [], totals = [], notes = '', sign = [], actual = null, by = '', module = '', landscape = false, foot = null, sections = [] }) {
-  const e = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${e(title)} ${e(no)}</title><style>
+  const e0 = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const e = (s) => kindHtml(e0(s));   // GRC/GRP/GRG بألوانها في المطبوع كمان
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${e0(title)} ${e0(no)}</title><style>${KIND_PRINT_CSS}
     @page{margin:0}body{font-family:Tahoma,Arial,sans-serif;font-size:13px;color:#111;margin:0;padding:12mm 14mm}
     .top{border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
     .co{font-size:17px;font-weight:700;display:inline-flex;flex-direction:column;align-items:center;gap:4px;text-align:center}.co img{max-height:64px;max-width:180px;object-fit:contain}.dn{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin:-2px 0 10px}.ttl{font-size:20px;font-weight:700;text-align:center;margin:6px 0 12px}
@@ -254,7 +256,7 @@ export function printSheet({ title, no, date, meta = [], cols = [], rows = [], t
     tfoot td{font-weight:700;background:#f3f3f3}.sec{margin:8px 0 3px;font-weight:700}.tot{flex-wrap:wrap;gap:6px 18px}.sumt{width:auto;min-width:50%}
     .pby{margin-top:28px;font-size:11px;color:#555;text-align:left;direction:rtl}
   </style></head><body>
-    <div class="top"><div class="co">${META.settings?.company_logo ? `<img src="${e(META.settings.company_logo)}" alt="">` : ''}<span>${e(META.settings?.company_name || '')}</span></div></div>
+    <div class="top"><div class="co">${META.settings?.company_logo ? `<img src="${e0(META.settings.company_logo)}" alt="">` : ''}<span>${e(META.settings?.company_name || '')}</span></div></div>
     <div class="dn"><span>رقم: <b>${e(no)}</b></span><span>التاريخ: <b>${e(date)}</b></span></div>
     <div class="ttl">${e(title)}</div>
     <div class="meta">${meta.filter((m) => m[1]).map(([k, v]) => `<div><b>${e(k)}:</b> ${e(v)}</div>`).join('')}</div>

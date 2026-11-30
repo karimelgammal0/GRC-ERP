@@ -335,3 +335,12 @@ table.perm td.pg { width: 34%; font-weight: 600; } table.perm label.act { displa
   .main { max-width: 100vw; overflow-x: hidden; }
 }
 @media (max-width: 380px) { .kpis, .cards-hub { grid-template-columns: minmax(0, 1fr); } }
+
+/* ألوان أنواع المنتج: GRC أزرق · GRP برتقالي · GRG رمادي (ثابتة في كل البرنامج) */
+.kc { font-weight: 700; padding: 0 4px; border-radius: 3px; }
+.kc-grc { color: #1d4ed8; background: #dbeafe; }
+.kc-grp { color: #c2410c; background: #ffedd5; }
+.kc-grg { color: #475569; background: #e2e8f0; }
+option.kc-t-grc, input.kc-t-grc { color: #1d4ed8; font-weight: 600; }
+option.kc-t-grp, input.kc-t-grp { color: #c2410c; font-weight: 600; }
+option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
