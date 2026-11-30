@@ -17,12 +17,6 @@ export const productionLogPage = docScreen({ perm: 'production.log', type: 'prod
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }],
   statuses: [['draft', 'مسودة']],
   rowActions: (r, reload) => (r.status === 'draft' && can('production.log.approve') ? h('button.btn.sm.primary', { title: 'اعتماد', onclick: guard(async (ev) => { ev.stopPropagation(); if (!(await confirmBox(`اعتماد سجل الإنتاج ${r.no}؟ هيدخل كميات ومرحّل الشهر فوراً.`, 'اعتماد'))) return; await POST(`/doc/production_log/${r.id}/approve`); toast('تم الاعتماد'); reload(); }) }, '✅ اعتماد') : null),
-  // زرار مؤقت لاستيراد إنتاج الشلالات من شيت المتابعة اليومي (مرة واحدة بس) — هيتشال بعد ما يتأكد إن الاستيراد نجح
-  beforeTable: () => (META.me.role === 'admin' ? h('div.note', { style: { background: '#fffbe6' } },
-    h('button.btn.sm', { onclick: guard(async () => {
-      if (!(await confirmBox('هيتسجل 7 سجلات إنتاج (مسودة) لمشروع الشلالات من شيت المتابعة اليومي. متكررش الضغط لو نجحت قبل كده.', 'استيراد إنتاج الشلالات'))) return;
-      const r = await POST('/p3/import-shalalat-nov'); toast(`اتسجل ${r.created.length} إذن لمشروع ${r.project} — بحالة مسودة، محتاجين اعتماد${r.skipped.length ? ` (${r.skipped.length} تاريخ اتخطى لإنه مسجل قبل كده: ${r.skipped.join('، ')})` : ''}`); location.reload();
-    }) }, '📥 استيراد إنتاج الشلالات (نوفمبر — مرة واحدة)'), ' — دوس عليه مرة واحدة، وبعد ما تتأكد إن السجلات اتسجلت صح وتعتمدها، قولّي عشان أشيل الزرار ده.') : null),
   print: (doc) => printSheet({ title: 'سجل إنتاج تام', no: doc.no, date: doc.date, meta: [['المشروع', doc.project_name]],
     cols: ['البند', 'الوحدة', 'الكمية', 'م² للقطعة', 'الأمتار'], rows: doc.lines.map((l) => [nameOf('project_items', l.item_id), unitOfItem(l.item_id), fq(l.qty), fq(l.area_m2), fq(Number(l.qty) * Number(l.area_m2))]),
     totals: [['إجمالي الأمتار', fq(total(doc.lines, (l) => l.qty * l.area_m2))]], notes: doc.notes, module: 'production', by: doc.created_by_name, sign: ['مسؤول الإنتاج', 'مراقب الجودة', 'مدير المصنع'] }),
