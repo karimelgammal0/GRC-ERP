@@ -19,7 +19,7 @@ export function masterPage(name, opts = {}) {
         const f = M.fields.find((x) => x.k === c) || { l: c, t: 'text' };
         if (f.t === 'fk') return { k: c, l: f.l, text: (r) => (f.ref === 'accounts' ? codeName(byId('accounts', r[c])) : nameOf(f.ref, r[c])) };
         if (f.t === 'multifk') return { k: c, l: f.l, text: (r) => ((r[c] || []).length ? r[c].map((i) => nameOf(f.ref, i)).join('، ') : 'كل الأصناف') };
-        if (f.t === 'select') return { k: c, l: f.l, text: (r) => labelOf(f.options, r[c]) };
+        if (f.t === 'select') return { k: c, l: f.l, text: (r) => labelOf(f.optionsFrom ? (L[f.optionsFrom] || []).map((x) => [x.name, x.name]) : f.options, r[c]) };
         if (f.t === 'number') return { k: c, l: f.l, num: true, text: (r) => (r[c] === null ? '' : fq(r[c])) };
         return { k: c, l: f.l, text: (r) => r[c] ?? '' };
       }),
