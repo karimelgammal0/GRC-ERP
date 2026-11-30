@@ -164,9 +164,9 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
   },
 });
 
-export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, beforeTable: () => balHost,
+export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, hideList: true, beforeTable: () => balHost,
   type: 'external_advance', title: 'سلف خارجية', noun: 'سلفة', newLabel: 'سلفة جديدة',
-  note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في أرصدة السلف فوق.',
+  note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في جدول الأرصدة.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
     { k: 'total', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total)) : c.k === 'no' ? 'الإجمالي' : ''),
