@@ -263,7 +263,7 @@ export async function impersonatePage(root) {
   const users = (await GET('/users')).filter((u) => u.active && u.id !== META.me.id);
   const impersonate = async (u) => {
     if (!(await confirmBox(`هتدخل البرنامج بصلاحيات «${u.name}» عشان تتأكد منها. تقدر ترجع لحسابك في أي وقت من الشريط اللي هيظهر فوق.`, 'معاينة كمستخدم'))) return;
-    await POST(`/impersonate/${u.id}`); location.reload();
+    await POST(`/impersonate/${u.id}`); location.hash = ''; location.reload();
   };
   root.replaceChildren(pageHead('المعاينة'), h('div.note', 'شوف البرنامج بالظبط زي ما مستخدم تاني بيشوفه، للتأكد إن صلاحياته مظبوطة — من غير ما تحتاج كلمة مروره. أي معاينة بتتسجل في سجل العمليات.'),
     table({ cols: [{ k: 'username', l: 'المستخدم' }, { k: 'name', l: 'الاسم' }, { k: 'role', l: 'الدور', text: (r) => (r.role === 'admin' ? 'مدير' : 'مستخدم') },
