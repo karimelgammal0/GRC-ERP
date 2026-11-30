@@ -731,3 +731,5 @@ CREATE TABLE IF NOT EXISTS external_advance_lines (
 ALTER TABLE labor_sheet_lines ADD COLUMN IF NOT EXISTS ext_advance NUMERIC NOT NULL DEFAULT 0;   -- خصم سلفة خارجية في كشف اليومية (على أول سطر للعامل)
 ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ext_advance NUMERIC NOT NULL DEFAULT 0;   -- خصم سلفة خارجية في كشف الرواتب
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS ext_installment NUMERIC NOT NULL DEFAULT 0;   -- قسط السلفة الخارجية (بيدخله المستخدم يدوي) — بيتخصم في كشف اليومية/الرواتب بزر «سلف خارجية»
+
+ALTER TABLE cost_lines ADD COLUMN IF NOT EXISTS gl_account_id INTEGER;   -- سطر سند مدفوعات «حساب دليل» ولّد تكلفة: الحساب اللي اتقيّد عليه (للتوزيع غير المباشر)

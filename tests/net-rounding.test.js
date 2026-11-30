@@ -114,4 +114,18 @@ ok(legacy.has('hr.external-advances') && legacy.has('hr.external-advances.create
 const noHr = { role: 'user', modules: JSON.stringify(['inventory']) };
 ok(!P.canSeeSalaries(noHr) && P.maskEmployees([{ id: 1, ext_installment: 500, opening_advance: 900, daily_rate: 100 }], noHr)[0].ext_installment === 0, 'القسط والرصيد الافتتاحي مخفيين عن غير الموارد البشرية');
 ok(P.canSeeSalaries({ role: 'user', perms: JSON.stringify(['hr.external-advances']) }), 'صلاحية السلف الخارجية بتكفي لرؤية بيانات الموظفين المالية');
+// ---- سند مدفوعات بنوع «حساب دليل»: حساب مصروف إداري (6xxx) وغير مباشر (5xxx) بيدخلوا cost_lines، وغير المصروفات لا
+const a6 = await val(`SELECT id FROM accounts WHERE type='expense' AND postable=1 AND code LIKE '6%' ORDER BY code LIMIT 1`);
+const a5 = await val(`SELECT id FROM accounts WHERE type='expense' AND postable=1 AND code LIKE '5%' ORDER BY code LIMIT 1`);
+const aA = await val(`SELECT id FROM accounts WHERE type='asset' AND postable=1 ORDER BY code LIMIT 1`);
+const ptA = await insertRow('payment_types', { code: 'PT-ACC', name: 'حساب محاسبي', link: 'account' }, ['code', 'name', 'link']);
+const vc = await saveDoc('voucher', { kind: 'disbursement', date: '2026-11-30', treasury_id: tr, lines: [
+  { payment_type_id: ptA, party_id: a6, amount: 100 }, { payment_type_id: ptA, party_id: a5, amount: 250 }, { payment_type_id: ptA, party_id: aA, amount: 40 }] }, null, U);
+const vcid = vc.id ?? vc;
+const cl = await all(`SELECT cost_class, amount, gl_account_id FROM cost_lines WHERE source_type='voucher' AND source_id=? ORDER BY amount`, vcid);
+ok(cl.length === 2 && cl[0].cost_class === 'admin' && Number(cl[0].amount) === 100 && cl[1].cost_class === 'indirect' && Number(cl[1].amount) === 250, 'سطور حساب المصروف ولّدت cost_lines (إداري/غير مباشر) والأصل لا');
+ok(Math.abs(await bal('voucher', vcid)) < 0.005, 'قيد السند متزن');
+const A = await import('../server/lib/alloc.js');
+const al = await A.computeAlloc('2026-11');
+ok(!al.problems.some((x) => /غير مربوطة/.test(x)) && al.pool.some((p) => p.amount === 250 && p.account_id === a5), 'غير المباشر من حساب الدليل دخل مجمع التوزيع بحسابه');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

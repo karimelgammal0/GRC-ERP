@@ -27,11 +27,12 @@ export async function computeAlloc(month) {
   // ---- المصدر (دائن): أجور غير مباشرة + كل فئة مصروف غير مباشر على حسابها ----
   const lab = r2(num(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE substr(date,1,7)=? AND cost_class='indirect' AND cost_type='labor'`, month)));
   if (lab) out.pool.push({ key: 'labor', account_id: await acc('acc_indirect_labor'), name: 'أجور غير مباشرة', amount: lab });
-  for (const x of await all(`SELECT c.category_id, e.name, e.account_id, SUM(c.amount) amt FROM cost_lines c LEFT JOIN expense_categories e ON e.id=c.category_id
-      WHERE substr(c.date,1,7)=? AND c.cost_class='indirect' AND c.cost_type='expense' GROUP BY c.category_id, e.name, e.account_id ORDER BY e.name`, month)) {
+  for (const x of await all(`SELECT c.category_id, c.gl_account_id, COALESCE(e.name, a.name) name, COALESCE(e.account_id, c.gl_account_id) account_id, SUM(c.amount) amt FROM cost_lines c
+      LEFT JOIN expense_categories e ON e.id=c.category_id LEFT JOIN accounts a ON a.id=c.gl_account_id
+      WHERE substr(c.date,1,7)=? AND c.cost_class='indirect' AND c.cost_type='expense' GROUP BY c.category_id, c.gl_account_id, e.name, a.name, e.account_id ORDER BY 3`, month)) {
     const amt = r2(num(x.amt)); if (!amt) continue;
     if (!x.account_id) { out.problems.push(`فئة المصروف «${x.name || 'بدون فئة'}» غير مربوطة بحساب`); continue; }
-    out.pool.push({ key: `cat${x.category_id}`, category_id: x.category_id, account_id: x.account_id, name: x.name, amount: amt });
+    out.pool.push({ key: x.category_id ? `cat${x.category_id}` : `acc${x.gl_account_id}`, category_id: x.category_id, account_id: x.account_id, name: x.name, amount: amt });
   }
   // ---- مواد التشغيل غير المباشر المصروفة في الشهر (على مواد مخزنية 5120) ----
   const stockAcc = await acc('acc_stock_materials');

@@ -1020,7 +1020,13 @@ DOCS.voucher = {
         } else if (t.link === 'client') lines.push(dc(await acc('acc_ar'), l.amount, { client_id: l.party_id, project_id: l.project_id, description: note }));
         else if (t.link === 'employee') lines.push(dc(await acc('acc_employee_advances'), l.amount, { employee_id: l.party_id, project_id: l.project_id, description: note }));
         else if (t.link === 'custodian') lines.push(dc(await acc('acc_custody'), l.amount, { custodian_id: l.party_id, description: note }));
-        else lines.push(dc(l.party_id, l.amount, { project_id: l.project_id, description: note }));
+        else {
+          lines.push(dc(l.party_id, l.amount, { project_id: l.project_id, description: note }));
+          // حساب مصروفات (نوعه expense) بيدخل تقارير التكلفة: 6xxx إدارية (تتخصم من الأرباح)، وغيرها غير مباشرة (بتدخل توزيع التكاليف غير المباشرة)
+          const ga = await get('SELECT code, type FROM accounts WHERE id=?', l.party_id);
+          if (ga?.type === 'expense') await insertRow('cost_lines', { date: doc.date, source_type: 'voucher', source_id: doc.id, source_line_id: l.id, cost_type: 'expense', cost_class: String(ga.code).startsWith('6') ? 'admin' : 'indirect', project_id: l.project_id, item_id: l.item_id, gl_account_id: l.party_id, qty: 1, amount: l.amount, description: `${doc.no} — ${note || ''}` },
+            ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'gl_account_id', 'qty', 'amount', 'description']);
+        }
       }
       const s = await src(); lines.push(cr(s.account_id, a, s));
     } else if (k === 'supplier_payment') {
