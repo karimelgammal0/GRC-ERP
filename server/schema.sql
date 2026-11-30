@@ -711,3 +711,20 @@ CREATE TABLE IF NOT EXISTS indirect_allocations (
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف الرواتب المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
 ALTER TABLE labor_advances ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف السلف المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS opening_advance NUMERIC NOT NULL DEFAULT 0;   -- رصيد سلفة العامل/الموظف أول المدة (مدين) — من الأرصدة الافتتاحية ← السلف الخارجية
+
+-- سلف خارجية: سلفة جديدة لأي موظف أو عامل (يومية/شهري) من خزينة أو عهدة — مدين سلف العاملين / دائن النقدية
+CREATE TABLE IF NOT EXISTS external_advances (
+  id SERIAL PRIMARY KEY,
+  no TEXT NOT NULL UNIQUE, date TEXT NOT NULL, notes TEXT,
+  treasury_id INTEGER, custodian_id INTEGER,
+  total NUMERIC NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'posted',
+  reopened INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER, created_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
+);
+CREATE TABLE IF NOT EXISTS external_advance_lines (
+  id SERIAL PRIMARY KEY,
+  advance_id INTEGER NOT NULL REFERENCES external_advances(id) ON DELETE CASCADE,
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  amount NUMERIC NOT NULL DEFAULT 0, notes TEXT
+);

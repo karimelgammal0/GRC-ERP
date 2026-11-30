@@ -71,4 +71,11 @@ const { acc: accOf } = await import('../server/lib/core.js');
 const advAcc = await accOf('acc_employee_advances');
 const empBal = async (id) => Number(await val(`SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?`, advAcc, id));
 ok(Math.abs(await empBal(e6) - 750.5) < 0.005 && Math.abs(await empBal(e5) - 300) < 0.005, 'سلف الموظفين الافتتاحية اتسجلت بالعامل');
+// سلف خارجية: سلفة لموظف شهري، والقيد متزن، والرصيد بيظهر
+const xa = await saveDoc('external_advance', { date: '2026-11-29', treasury_id: tr, lines: [{ employee_id: e6, amount: 500 }, { employee_id: e5, amount: 200 }] }, null, U);
+const xid = xa.id ?? xa;
+ok(Number(await val('SELECT total FROM external_advances WHERE id=?', xid)) === 700 && Math.abs(await bal('external_advance', xid)) < 0.005, 'سلفة خارجية لموظف شهري وعامل — القيد متزن');
+ok(Math.abs(await empBal(e6) - 1250.5) < 0.005, 'رصيد الموظف = الافتتاحي + السلفة الخارجية');
+let xl = false; try { await saveDoc('external_advance', { date: '2026-11-29', treasury_id: tr, lines: [{ employee_id: e6, amount: 400 }] }, xid, U); } catch { xl = true; }
+ok(xl, 'السلفة الخارجية المعتمدة مقفولة للتعديل');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

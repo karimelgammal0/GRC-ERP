@@ -54,7 +54,7 @@ const docPage = (r) => {
   if (t === 'issue') return ['inventory', r.doc_kind === 'site' || r.doc_kind === 'site_in' ? 'site-transfers' : r.doc_kind === 'return' ? 'returns' : 'issues'];
   if (t === 'voucher') return VOUCHER_PG[r.doc_kind] ? ['finance', VOUCHER_PG[r.doc_kind]] : null;
   return { receipt: ['purchases', 'receipts'], invoice: ['purchases', 'invoices'], preturn: ['purchases', 'returns'], adjustment: ['inventory', 'adjustments'],
-    labor: ['hr', 'labor'], labor_advance: ['hr', 'labor-advances'], payroll: ['hr', 'payroll'] }[t] || null;
+    labor: ['hr', 'labor'], labor_advance: ['hr', 'labor-advances'], external_advance: ['hr', 'external-advances'], payroll: ['hr', 'payroll'] }[t] || null;
 };
 const docLink = (r) => {
   if (!r.doc_no) return '';

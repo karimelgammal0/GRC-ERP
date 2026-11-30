@@ -731,6 +731,47 @@ DOCS.labor_advance = {
   },
 };
 
+// سلف خارجية: سلفة لأي موظف أو عامل (يومية/شهري)
+DOCS.external_advance = {
+  locked: (cur) => cur.status === 'posted' && !cur.reopened,
+  relock: async (id) => { await run('UPDATE external_advances SET reopened=0 WHERE id=?', id); },
+  table: 'external_advances', lines: 'external_advance_lines', fk: 'advance_id', seq: 'external_advance',
+  cols: ['date', 'notes', 'treasury_id', 'custodian_id'], lineCols: ['employee_id', 'amount', 'notes'],
+  blank: (l) => !l.employee_id,
+  async validate(p, lines) {
+    p.treasury_id = p.treasury_id || null; p.custodian_id = p.custodian_id || null;
+    await sourceCheck(p);
+    const seen = new Set();
+    for (const l of lines) {
+      const e = await get('SELECT * FROM employees WHERE id=?', l.employee_id);
+      if (!e) throw new AppError('عامل غير موجود');
+      if (seen.has(Number(l.employee_id))) throw new AppError(`العامل «${e.name}» مكرر في الكشف`); seen.add(Number(l.employee_id));
+      l.amount = r2(l.amount); if (!(l.amount > 0)) throw new AppError(`مبلغ السلفة للعامل «${e.name}» لازم يكون أكبر من صفر`);
+    }
+  },
+  async post(doc) {
+    const out = []; let total = 0;
+    for (const l of doc.lines) { total += l.amount; out.push(dc(await acc('acc_employee_advances'), l.amount, { employee_id: l.employee_id })); }
+    total = r2(total);
+    const c = await cashSide(doc);
+    out.push(cr(c.account_id, total, { treasury_id: c.treasury_id, custodian_id: c.custodian_id }));
+    await run('UPDATE external_advances SET total=? WHERE id=?', total, doc.id);
+    await postJournal({ date: doc.date, source_type: 'external_advance', source_id: doc.id, description: `سلف خارجية ${doc.no}`, lines: out });
+  },
+  async unpost(cur) {
+    // ممنوع إلغاء/تعديل سلفة اتخصمت (كلها أو جزء منها) من كشف يومية: رصيد سلف العامل كان هيبقى بالسالب
+    const adv = await acc('acc_employee_advances');
+    for (const l of await all('SELECT * FROM external_advance_lines WHERE advance_id=?', cur.id)) {
+      const bal = r2(await val('SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?', adv, l.employee_id));
+      if (bal - l.amount < -0.004) {
+        const e = await nm('employees', l.employee_id);
+        throw new AppError(`سلفة «${e}» (${r2(l.amount)}) اتخصم منها في كشف يومية — ألغِ الخصم من الكشف أولاً`);
+      }
+    }
+    await deleteJournals('external_advance', cur.id);
+  },
+};
+
 // ============================================================
 //  كشف الرواتب الشهرية (مع توزيع التكلفة على المشروعات/المراحل)
 // ============================================================

@@ -2,18 +2,18 @@ import { Router } from 'express';
 import { all, get, run, val, AppError, r2 } from '../db.js';
 import { requestPending, ensureStartJob, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
 import { stockOf } from '../lib/stock.js';
-import { nextNo, peekNo, audit } from '../lib/core.js';
+import { nextNo, peekNo, audit, acc } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
 import { insertRow } from '../db.js';
 import { notePending, noteStartJob } from '../lib/phase3.js';
 
 const MODULE_OF = {
   purchase_request: 'purchases', purchase_order: 'purchases', goods_receipt: 'purchases', purchase_invoice: 'purchases', purchase_return: 'purchases',
-  stock_issue: 'inventory', stock_adjustment: 'inventory', labor_sheet: 'hr', labor_advance: 'hr', payroll: 'hr', voucher: 'finance', production_log: 'production', delivery_note: 'sales', client_certificate: 'sales',
+  stock_issue: 'inventory', stock_adjustment: 'inventory', labor_sheet: 'hr', labor_advance: 'hr', external_advance: 'hr', payroll: 'hr', voucher: 'finance', production_log: 'production', delivery_note: 'sales', client_certificate: 'sales',
 };
 export { canModule as canUse } from '../lib/perms.js';
 const VOUCHER_PAGE = { supplier_payment: 'expenses', expense: 'expenses', disbursement: 'expenses', wage_payment: 'wages', custody_issue: 'custody', custody_return: 'custody', transfer: 'custody', receipt: 'other', payment_other: 'expenses', collection: 'other' };
-const TYPE_PAGE = { purchase_request: 'purchases.requests', purchase_order: 'purchases.orders', goods_receipt: 'purchases.receipts', purchase_invoice: 'purchases.invoices', purchase_return: 'purchases.returns', stock_adjustment: 'inventory.adjustments', labor_sheet: 'hr.labor', labor_advance: 'hr.labor-advances', payroll: 'hr.payroll', production_log: 'production.log', delivery_note: 'sales.deliveries', client_certificate: 'sales.certificates' };
+const TYPE_PAGE = { purchase_request: 'purchases.requests', purchase_order: 'purchases.orders', goods_receipt: 'purchases.receipts', purchase_invoice: 'purchases.invoices', purchase_return: 'purchases.returns', stock_adjustment: 'inventory.adjustments', labor_sheet: 'hr.labor', labor_advance: 'hr.labor-advances', external_advance: 'hr.external-advances', payroll: 'hr.payroll', production_log: 'production.log', delivery_note: 'sales.deliveries', client_certificate: 'sales.certificates' };
 const ISSUE_PAGE = { production: 'inventory.issues', overhead: 'inventory.issues', site: 'inventory.site-transfers', site_in: 'inventory.site-transfers', return: 'inventory.returns' };
 /** مفتاح صفحة المستند (حسب نوعه وكوده لو متعدد الصفحات) */
 const pageKey = (type, kind) => (type === 'stock_issue' ? ISSUE_PAGE[kind] : type === 'voucher' ? (VOUCHER_PAGE[kind] ? `finance.${VOUCHER_PAGE[kind]}` : null) : TYPE_PAGE[type]);
@@ -77,6 +77,8 @@ const LISTS = {
   labor_sheet: async (q) => { const { sql, p } = where(q); return await all(`SELECT d.*, (SELECT COUNT(DISTINCT employee_id) FROM labor_sheet_lines WHERE sheet_id=d.id) n_lines FROM labor_sheets d ${sql} ORDER BY d.date DESC, d.id DESC LIMIT 1000`, ...p); },
   labor_advance: async (q) => { const { sql, p } = where(q); return await all(`SELECT d.*, t.name treasury_name, c.name custodian_name, (SELECT COUNT(*) FROM labor_advance_lines WHERE advance_id=d.id) n_lines
       FROM labor_advances d LEFT JOIN treasuries t ON t.id=d.treasury_id LEFT JOIN custodians c ON c.id=d.custodian_id ${sql} ORDER BY d.date DESC, d.id DESC LIMIT 1000`, ...p); },
+  external_advance: async (q) => { const { sql, p } = where(q); return await all(`SELECT d.*, t.name treasury_name, c.name custodian_name, (SELECT COUNT(*) FROM external_advance_lines WHERE advance_id=d.id) n_lines
+      FROM external_advances d LEFT JOIN treasuries t ON t.id=d.treasury_id LEFT JOIN custodians c ON c.id=d.custodian_id ${sql} ORDER BY d.date DESC, d.id DESC LIMIT 1000`, ...p); },
   payroll: async (q) => { const { sql, p } = where(q); return await all(`SELECT d.*, (SELECT COUNT(*) FROM payroll_lines WHERE run_id=d.id) n_lines FROM payroll_runs d ${sql} ORDER BY d.month DESC, d.id DESC LIMIT 500`, ...p); },
   production_log: async (q) => { const { sql, p } = where(q); return await all(`SELECT d.*, pr.name project_name, (SELECT COALESCE(SUM(qty),0) FROM production_log_lines WHERE log_id=d.id) qty,
       (SELECT COALESCE(SUM(qty*area_m2),0) FROM production_log_lines WHERE log_id=d.id) meters, (SELECT COUNT(*) FROM production_log_lines WHERE log_id=d.id) n_lines
@@ -224,6 +226,17 @@ export function helperRouter() {
       FROM stock_issue_lines l JOIN materials m ON m.id=l.material_id WHERE l.issue_id=?`, req.query.issue_id)));
   r.get('/returnable-issues', async (req, res) => res.json(await all(`SELECT i.id, i.no, i.date, i.kind, p.name project_name FROM stock_issues i LEFT JOIN projects p ON p.id=i.project_id
       WHERE i.kind NOT IN ('return','site_in') AND i.status='posted' ORDER BY i.date DESC, i.id DESC LIMIT 300`)));
+  // أرصدة سلف الموظفين والعمال: رصيد أول المدة + السلف الخارجية واليومية الصادرة + المخصوم + الرصيد الحالي (من دفتر الأستاذ)
+  r.get('/external-advances/balances', async (req, res) => {
+    const advAcc = await acc('acc_employee_advances');
+    const rows = await all(`SELECT e.id employee_id, e.code, e.name, e.emp_type, e.opening_advance opening,
+        COALESCE((SELECT SUM(l.amount) FROM external_advance_lines l JOIN external_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=e.id),0) external,
+        COALESCE((SELECT SUM(l.amount) FROM labor_advance_lines l JOIN labor_advances a ON a.id=l.advance_id WHERE a.status='posted' AND l.employee_id=e.id),0) daily,
+        COALESCE((SELECT SUM(debit-credit) FROM journal_lines WHERE account_id=? AND employee_id=e.id),0) balance
+      FROM employees e WHERE e.active=1 ORDER BY e.code`, advAcc);
+    res.json(rows.map((x) => ({ ...x, opening: r2(x.opening), external: r2(x.external), daily: r2(x.daily), balance: r2(x.balance), deducted: r2(x.opening + x.external + x.daily - x.balance) }))
+      .filter((x) => x.opening || x.external || x.daily || x.balance));
+  });
   // سلف العمال اليومية المصروفة داخل مدة معينة (مجمّعة لكل عامل) + بداية المدة الجديدة (اليوم التالي لنهاية آخر مدة)
   r.get('/labor-advances', async (req, res) => {
     const { from, to } = req.query;

@@ -163,6 +163,38 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
   },
 });
 
+export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true,
+  type: 'external_advance', title: 'سلف خارجية', noun: 'سلفة', newLabel: 'سلفة جديدة',
+  note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في أرصدة السلف فوق.',
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
+    { k: 'total', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'src', l: 'من', text: (r) => r.treasury_name || r.custodian_name || '' }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total)) : c.k === 'no' ? 'الإجمالي' : ''),
+  editor: {
+    cols: 3, header: [dateF,
+      { k: 'treasury_id', l: 'الدفع من خزينة/بنك', t: 'fk', ref: 'treasuries', help: 'خزينة أو عهدة — واحد فقط', onChange: (v, c) => { if (v) c.setHeader('custodian_id', null); } },
+      { k: 'custodian_id', l: 'أو الدفع من عهدة', t: 'fk', ref: 'custodians', onChange: (v, c) => { if (v) c.setHeader('treasury_id', null); } }, { ...notesF, wide: true }],
+    lines: { addLabel: '＋ جديد', blank: () => ({}), cols: [
+      { ...empCol, w: '45%' },
+      { k: 'amount', l: 'مبلغ السلفة', t: 'number', w: '140px', req: 1 }, { k: 'notes', l: 'ملاحظات', t: 'text' }] },
+    totals: (ctx) => [['عدد العاملين', fq(ctx.lines.filter((l) => l.employee_id).length)], ['إجمالي السلف', fmt(total(ctx.lines, (l) => Number(l.amount) || 0)), 'ok']],
+  },
+});
+
+// صفحة «سلف خارجية»: أرصدة السلف السابقة للموظفين والعمال فوق، وتحتها بيان السلف الصادرة وإضافة سلفة جديدة
+export const externalAdvancesPage = async (root) => {
+  const top = h('div'); const body = h('div'); root.replaceChildren(top, body);
+  const drawBalances = async () => {
+    const rows = await GET('/doc/external-advances/balances');
+    const T = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    top.replaceChildren(card('أرصدة سلف الموظفين والعمال', rows.length ? h('div.tbl-wrap', h('table.tbl.compact',
+      h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'رصيد أول المدة', 'سلف خارجية صادرة', 'سلف عمال يومية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
+      h('tbody', rows.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.daily)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance)))))),
+      h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td.num', fmt(T('opening'))), h('td.num', fmt(T('external'))), h('td.num', fmt(T('daily'))), h('td.num', fmt(T('deducted'))), h('td.num', h('b', fmt(T('balance')))))))) : h('div.note', 'لا توجد أرصدة سلف بعد — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
+  };
+  await drawBalances(); await externalAdvancesDocs(body);
+  root.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => { drawBalances().catch(() => {}); }, 1200); });
+};
+
 // ---------------- كشف الرواتب الشهرية ----------------
 const leafDefault = (l) => { const id = byId('employees', l.employee_id)?.default_stage_id; const st = byId('stages', id); return st && leafStage(st) ? id : null; };
 function allocLabel(l) {
