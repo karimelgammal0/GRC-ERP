@@ -1,4 +1,4 @@
-import { h, GET, POST, META, APP, can, loadLookups, loadMeta, toast, modal, formGrid } from './core.js';
+import { h, GET, POST, META, APP, can, loadLookups, loadMeta, toast, modal, formGrid, guard } from './core.js';
 import { masterPage, generalPage, sequencesPage, openingPage, usersPage, jobsPage, auditPage, impersonatePage } from './pages/settings.js';
 import * as inv from './pages/inventory.js';
 import * as pur from './pages/purchases.js';
@@ -73,7 +73,7 @@ function shell() {
     h('div.side-foot', h('div', META.me.name || META.me.username), h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px' } }, h('button', { onclick: () => changePassword(false) }, 'كلمة المرور'), h('button', { onclick: async () => { await POST('/logout'); location.hash = ''; loginView(); } }, 'خروج')))), view));
   if (META.me.impersonated_by) root.prepend(h('div', { style: { background: '#b45309', color: '#fff', padding: '8px 16px', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: '600' } },
     h('span', `👁 بتعاين البرنامج بصلاحيات «${META.me.name || META.me.username}» — فتحها ${META.me.impersonated_by}`),
-    h('button.btn.sm', { style: { background: '#fff', color: '#b45309' }, onclick: async () => { await POST('/impersonate/stop'); location.hash = ''; location.reload(); } }, 'رجوع لحسابك')));
+    h('button.btn.sm', { style: { background: '#fff', color: '#b45309' }, onclick: guard(async () => { await POST('/impersonate/stop'); location.hash = ''; location.reload(); }) }, 'رجوع لحسابك')));
   const mbar = h('header.mbar'), tabbar = h('nav.tabbar');
   root.prepend(mbar); root.append(tabbar);
   const TABS = [['dashboard', '▦', 'الرئيسية', '#/dashboard/home'], ['inventory', '▣', 'المخازن', '#/menu/inventory'], ['purchases', '⛟', 'المشتريات', '#/menu/purchases'], ['finance', '$', 'المالية', '#/menu/finance'], ['more', '☰', 'المزيد', '#/menu/more']];

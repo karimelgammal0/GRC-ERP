@@ -13,6 +13,9 @@ const uid = await insertRow('users', { username: 'khaled', name: 'خالد', pas
 const { systemRouter } = await import('../server/routes/system.js');
 const r = await systemRouter();
 const route = (p, m = 'post') => r.stack.find((l) => l.route?.path === p && l.route.methods[m]).route.stack.at(-1).handle;
+// لازم /impersonate/stop تتسجل في الراوتر قبل /impersonate/:id، وإلا إكسبريس هيحوّل "stop" لقيمة :id (باگ رجع فعلاً مرة)
+const firstMatch = (path, m = 'post') => r.stack.find((l) => l.route?.methods[m] && l.match && l.match(path));
+ok(firstMatch('/impersonate/stop')?.route.path === '/impersonate/stop', 'توجيه /impersonate/stop بيتحل لنفسه مش لـ /impersonate/:id');
 const call = (handler, user, body = {}, params = {}, token = 't') => new Promise((resolveOk, rejectErr) => {
   const req = { user, body, params, token };
   const res = { json: resolveOk, status: () => res, end: () => {}, setHeader: () => {} };
