@@ -155,21 +155,6 @@ export async function historyPage(root) {
   bar.run();
 }
 
-// ---------- مراجعة المراحل: سطور تكلفة محمّلة على مرحلة أب ليها مراحل فرعية ----------
-export async function stageAuditPage(root) {
-  const host = h('div');
-  const bar = filterBar([{ k: 'from', l: 'من شهر', t: 'month' }, { k: 'to', l: 'إلى شهر', t: 'month' }], async (v) => {
-    const rows = await GET('/costs/stage-audit', { from: v.from, to: v.to });
-    host.replaceChildren(
-      rows.length ? h('div.note.bad', `⚠ ${rows.length} مستند فيه تكلفة محمّلة على مرحلة أب ليها مراحل فرعية — افتح المستند (إعادة فتح لو معتمد) وغيّر المرحلة للفرعية، وإلا التكلفة دي مش بتدخل حساب سعر المتر.`) : h('div.note', '✓ لا توجد تكلفة محمّلة على مراحل أب في المدة دي'),
-      table({ name: 'سطور على مراحل أب', rows, compact: true, empty: 'لا توجد سطور',
-        cols: [{ k: 'source', l: 'النوع' }, { k: 'no', l: 'المستند', render: (r) => (r.href ? h('a', { href: r.href }, r.no) : r.no || ''), text: (r) => r.no || '' }, { k: 'date', l: 'التاريخ' },
-          { k: 'stage_name', l: 'المرحلة (أب)' }, { k: 'n', l: 'عدد السطور', num: true }, { k: 'amount', l: 'القيمة', num: true, fmt: (x) => fmt(x) }] }));
-  }, {});
-  root.replaceChildren(pageHead('مراجعة المراحل'), h('div.note', 'بيعرض أي مستند (يومية، رواتب، صرف، سند) محمّل على مرحلة رئيسية ليها مراحل فرعية. التحميل المطلوب على المرحلة الفرعية فقط.'), bar, host);
-  bar.run();
-}
-
 // ---------- تكاليف مشروعات: تكلفة المنتج التام لكل مشروع وشهر ----------
 const RUN_ST = { new: ['لم يُحسب', ''], draft: ['مسودة', 'warn'], approved: ['معتمد', 'ok'] };
 export async function projectsCostPage(root, params = {}) {

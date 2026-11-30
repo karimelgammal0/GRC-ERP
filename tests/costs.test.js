@@ -160,10 +160,4 @@ const ex = await computeAlloc('2026-10'); const rx = ex.reclass.find((x) => x.ma
 ok(rx && rx.kind === 'GRP' && rx.to_stage_id === pcast, 'البروكسيد اتنقل لمرحلة صب GRP');
 near(rx.qty, 300, 'المحمّل على GRP = 600 × 0.5 = 300 كجم'); near(rx.amount, 3000, 'قيمة المحمّل (300 × 10)');
 near(ex.pool.find((p) => p.key === 'mat')?.amount || 0, 1200, 'الباقي 120 كجم (1200) بيفضل غير مباشر');
-console.log('▶ مراجعة المراحل: سطور على مرحلة أب ليها فروع');
-const { costsRouter } = await import('../server/routes/costs.js');
-const auditH = costsRouter().stack.find((l) => l.route?.path === '/stage-audit').route.stack.at(-1).handle;
-const audit = await new Promise((okc) => auditH({ user: { role: 'admin' }, query: { from: '2026-09', to: '2026-09' } }, { json: okc }));
-ok(audit.some((x) => x.stage_id === st['الصب'] && x.n >= 1), 'المرحلة الأب «الصب» ظهرت في مراجعة المراحل');
-ok(!audit.some((x) => x.stage_id === pcast || x.stage_id === pfin), 'المراحل الفرعية (ورقية) مش بتظهر');
 console.log(`\n${fail ? '✗' : '✓'} costs: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
