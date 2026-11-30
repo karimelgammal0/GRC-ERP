@@ -184,7 +184,7 @@ export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lo
 export const externalAdvancesPage = async (root) => {
   const top = h('div'); const body = h('div'); root.replaceChildren(top, body);
   const drawBalances = async () => {
-    const rows = await GET('/doc/external-advances/balances');
+    const rows = await GET('/helpers/external-advances/balances');
     const T = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
     top.replaceChildren(card('أرصدة سلف الموظفين والعمال', rows.length ? h('div.tbl-wrap', h('table.tbl.compact',
       h('thead', h('tr', ['الكود', 'الموظف / العامل', 'النوع', 'رصيد أول المدة', 'سلف خارجية صادرة', 'سلف عمال يومية صادرة', 'المخصوم', 'الرصيد الحالي'].map((x) => h('th', x)))),
