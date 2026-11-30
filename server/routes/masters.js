@@ -40,10 +40,10 @@ export const MASTERS = {
   },
   project_items: {
     title: 'بنود المشروعات', table: 'project_items', seq: 'project_item',
-    fields: [T('project_id', 'المشروع', 'fk', { ref: 'projects', req: 1 }), T('name', 'اسم البند', 'text', { req: 1 }), T('qty', 'الكمية', 'number'), T('unit_id', 'الوحدة', 'fk', { ref: 'units' }),
+    fields: [T('project_id', 'المشروع', 'fk', { ref: 'projects', req: 1 }), T('name', 'اسم البند', 'text', { req: 1 }), T('unit_id', 'الوحدة', 'fk', { ref: 'units' }),
       T('area_m2', 'المتر المسطح للقطعة الواحدة (م²)', 'number', { help: 'بيتحسب عليه توزيع التكلفة ومتر الإنتاج التام — مطلوب لأي بند هيتسجّل له إنتاج' }),
       T('kind', 'نوع المنتج التام (يحدد سعر المتر)', 'select', { optionsFrom: 'finished_types', req: 1 }), T('notes', 'ملاحظات', 'textarea')],
-    cols: ['code', 'name', 'project_id', 'qty', 'unit_id', 'area_m2', 'kind'], used: [['production_log_lines', 'item_id'], ['delivery_note_lines', 'item_id'], ['stock_issues', 'item_id'], ['stock_issue_lines', 'item_id'], ['cost_lines', 'item_id'], ['labor_sheet_lines', 'item_id']],
+    cols: ['code', 'name', 'project_id', 'unit_id', 'area_m2', 'kind'], used: [['production_log_lines', 'item_id'], ['delivery_note_lines', 'item_id'], ['stock_issues', 'item_id'], ['stock_issue_lines', 'item_id'], ['cost_lines', 'item_id'], ['labor_sheet_lines', 'item_id']],
   },
   deduction_types: {
     title: 'الخصومات والإضافات (للمستخلص)', table: 'deduction_types', seq: 'deduction_type',
