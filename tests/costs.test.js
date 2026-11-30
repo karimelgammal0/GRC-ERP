@@ -151,4 +151,13 @@ ok(rp && rp.kind === 'GRP' && rp.to_stage_id === pcast, 'نقل مادة GRP ا�
 near(rp.qty, 25 * 0.2, 'كمية النقل = كجم البوليستر × المعيار'); near(rp.amount, 5 * 10, 'قيمة النقل بتكلفة الصرف غير المباشر');
 const pa = await computeLive('2026-09', 0, { spread_rate: 2 }, 'GRP');
 ok(pa.additives && pa.additives.lines.find((x) => x.material_id === add3)?.auto, 'ظهرت في ورقة GRP كمحسوبة تلقائياً');
+console.log('▶ GRP: مثال البروكسيد (600 كجم بوليستر × 0.5 = 300 محمّلة، والباقي 120 غير مباشر)');
+const perox = await mk('RM-P4', 'بروكسيد (اختبار)');
+await line({ date: '2026-10-05', source_type: 'issue', cost_type: 'material', stage_id: pcast, material_id: poly, qty: 600, amount: 72000 });
+await line({ date: '2026-10-06', source_type: 'issue', cost_type: 'material', cost_class: 'indirect', project_id: null, stage_id: st['الصب'], material_id: perox, qty: 420, amount: 4200 });
+await saveConfig({ grp_additives: [{ material_id: perox, ratio: 0.5 }] });
+const ex = await computeAlloc('2026-10'); const rx = ex.reclass.find((x) => x.material_id === perox);
+ok(rx && rx.kind === 'GRP' && rx.to_stage_id === pcast, 'البروكسيد اتنقل لمرحلة صب GRP');
+near(rx.qty, 300, 'المحمّل على GRP = 600 × 0.5 = 300 كجم'); near(rx.amount, 3000, 'قيمة المحمّل (300 × 10)');
+near(ex.pool.find((p) => p.key === 'mat')?.amount || 0, 1200, 'الباقي 120 كجم (1200) بيفضل غير مباشر');
 console.log(`\n${fail ? '✗' : '✓'} costs: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
