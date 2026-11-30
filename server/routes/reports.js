@@ -51,7 +51,7 @@ const DIM = {
   none: { expr: `'all'`, names: () => ({ all: 'الإجمالي' }) },
 };
 const dict = async (t) => t === 'stages'
-  ? Object.fromEntries((await all('SELECT s.id, s.name, p.name pname FROM stages s LEFT JOIN stages p ON p.id=s.parent_id')).map((r) => [r.id, r.pname ? `${r.pname} › ${r.name}` : r.name]))
+  ? Object.fromEntries((await all('SELECT s.id, s.name, p.name pname FROM stages s LEFT JOIN stages p ON p.id=s.parent_id')).map((r) => [r.id, r.name]))
   : Object.fromEntries((await all(`SELECT id,name FROM ${t}`)).map((r) => [r.id, r.name]));
 const nameOf = (names, k) => (k === 0 || k === '0' ? 'غير محدد' : names[k] ?? String(k));
 

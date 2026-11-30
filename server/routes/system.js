@@ -73,7 +73,7 @@ export async function systemRouter() {
     out.warehouses = await withLinks('warehouses', out.warehouses);
     out.employees = maskEmployees(out.employees, req.user);
     out.fg_materials = out.materials.filter((m) => m.fg_item_id); out.materials = out.materials.filter((m) => !m.fg_item_id);
-    { const sn = Object.fromEntries(out.stages.map((s) => [s.id, s.name])); out.stages = out.stages.map((s) => ({ ...s, full_name: s.parent_id ? `${sn[s.parent_id] || ''} › ${s.name}` : s.name })); }
+    { out.stages = out.stages.map((s) => ({ ...s, full_name: s.name })); }   // اسم المرحلة بيظهر كما هو (الفرعية باسمها مباشرة بدون الرئيسية)
     res.json(out);
   });
 

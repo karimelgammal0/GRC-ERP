@@ -603,6 +603,11 @@ async function checkDims(project_id, item_id, stage_id, needStage) {
     if (!project_id || it.project_id !== Number(project_id)) throw new AppError('البند لا يتبع المشروع المختار');
   }
 }
+// المرحلة المحمّل عليها العامل لازم تكون مرحلة ملهاش فرعي (لو ليها مراحل فرعية يتحمّل على الفرعية بس)
+async function assertLeafStage(stage_id, who) {
+  if (!stage_id) return;
+  if (await get('SELECT 1 FROM stages WHERE parent_id=? AND active=1', stage_id)) throw new AppError(`«${who}»: المرحلة «${await nm('stages', stage_id)}» ليها مراحل فرعية — اختر المرحلة الفرعية`);
+}
 DOCS.labor_sheet = {
   locked: (cur) => cur.status === 'posted' && !cur.reopened,
   relock: async (id) => { await run('UPDATE labor_sheets SET reopened=0 WHERE id=?', id); },
@@ -644,6 +649,7 @@ DOCS.labor_sheet = {
       // قيمة الأساسي = أيام الأساسي × اليومية، قيمة السهرات = أيام السهرات × اليومية، والصافي = الأساسي + السهرات + إضافات أخرى − خصومات أخرى − سلفة المدة
       l.rate = num(l.rate); l.amount = r2(l.days * l.rate + l.ot_days * l.rate + l.other_additions - l.other_deductions - l.advance);
       if (e.cost_class !== 'direct') { l.stage_id = l.stage_id || null; }
+      if (e.cost_class === 'direct') await assertLeafStage(l.stage_id, e.name);
       await checkDims(l.project_id, l.item_id, l.stage_id, e.cost_class === 'direct');
     }
     // الصافي بيتراجع ويتقرّب لأقرب رقم صحيح على مستوى العامل (مجموع أسطره) مش السطر الواحد — فرق التقريب بيروح على أول سطر للعامل
@@ -759,7 +765,7 @@ DOCS.payroll = {
         let al = Array.isArray(l.allocations) && l.allocations.length ? l.allocations : [{ stage_id: e.default_stage_id, percent: 100 }];
         al = al.map((a) => ({ project_id: a.project_id || null, item_id: a.item_id || null, stage_id: a.stage_id || null, percent: num(a.percent) }));
         if (Math.abs(al.reduce((s, a) => s + a.percent, 0) - 100) > 0.01) throw new AppError(`توزيع تكلفة «${e.name}» لازم يساوي 100%`);
-        for (const a of al) await checkDims(a.project_id, a.item_id, a.stage_id, true);
+        for (const a of al) { await assertLeafStage(a.stage_id, e.name); await checkDims(a.project_id, a.item_id, a.stage_id, true); }
         l.allocations = al;
       } else l.allocations = [];
     }
@@ -1006,27 +1012,3 @@ DOCS.voucher = {
   },
 };
 
-/** تعديل مرحلة العامل (أو فئته) في الإعدادات لازم يسمع في كشوف الرواتب الشهرية المعتمدة للشهر الحالي وما بعده:
- *  أي توزيع 100% على مرحلة واحدة (بدون مشروع) بيتحدّث للمرحلة الافتراضية الحالية للعامل، وبيتعاد ترحيل الكشف. التوزيع على أكتر من مرحلة بيتساب زي ما هو.
- *  كشف عليه صرف مرتبات أو في فترة مقفولة بيتخطّى (ومبيتكسرش حفظ الإعدادات). */
-export async function syncPayrollStages(user) {
-  const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).slice(0, 7);
-  const runs = await all(`SELECT id FROM payroll_runs WHERE status='posted' AND month>=? ORDER BY id`, month);
-  let changed = 0;
-  for (const { id } of runs) {
-    const doc = await getDoc('payroll', id); let dirty = false;
-    for (const l of doc.lines) {
-      const e = await get('SELECT cost_class, default_stage_id FROM employees WHERE id=?', l.employee_id);
-      if (!e || e.cost_class !== 'direct' || !e.default_stage_id) continue;
-      const al = l.allocations || [];
-      if (al.length === 1 && !al[0].project_id && !al[0].item_id && Number(al[0].stage_id) !== Number(e.default_stage_id)) { al[0].stage_id = e.default_stage_id; dirty = true; }
-    }
-    if (!dirty) continue;
-    try {
-      await run('UPDATE payroll_runs SET reopened=1 WHERE id=?', id);
-      await saveDoc('payroll', { month: doc.month, date: doc.date, notes: doc.notes, lines: doc.lines }, id, user);
-      changed++;
-    } catch (err) { await run('UPDATE payroll_runs SET reopened=0 WHERE id=?', id); console.warn(`تعذّر تحديث مراحل كشف الرواتب ${doc.no}: ${err.message}`); }
-  }
-  return changed;
-}

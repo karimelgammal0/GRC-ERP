@@ -51,16 +51,13 @@ ok(lk, 'كشف السلف المعتمد مقفول');
 await run('UPDATE labor_advances SET reopened=1 WHERE id=?', aid);
 await saveDoc('labor_advance', { date: '2026-11-20', treasury_id: tr, lines: [{ employee_id: e3, amount: 120 }] }, aid, U);
 ok(Number(await val('SELECT total FROM labor_advances WHERE id=?', aid)) === 120 && Number(await val('SELECT reopened FROM labor_advances WHERE id=?', aid)) === 0, 'التعديل اتطبّق واتقفل تاني');
-// تعديل مرحلة العامل في الإعدادات بيسمع في كشف الرواتب المعتمد للشهر الحالي
-const { syncPayrollStages } = await import('../server/lib/docs.js');
-const thisMonth = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).slice(0, 7);
-const e4 = await insertRow('employees', { code: 'E-R4', name: 'مباشر شهري', emp_type: 'monthly', cost_class: 'direct', monthly_salary: 4000, default_stage_id: s1 }, ['code', 'name', 'emp_type', 'cost_class', 'monthly_salary', 'default_stage_id']);
-const pr2 = await saveDoc('payroll', { month: thisMonth, date: thisMonth + '-15', lines: [{ employee_id: e4, base: 4000 }] }, null, U);
-const pid2 = pr2.id ?? pr2;
-ok(Number(await val('SELECT pa.stage_id FROM payroll_allocations pa JOIN payroll_lines l ON l.id=pa.line_id WHERE l.run_id=?', pid2)) === Number(s1), 'الكشف اتحفظ على المرحلة الأولى');
-await run('UPDATE employees SET default_stage_id=? WHERE id=?', s2, e4);
-await syncPayrollStages(U);
-ok(Number(await val('SELECT pa.stage_id FROM payroll_allocations pa JOIN payroll_lines l ON l.id=pa.line_id WHERE l.run_id=?', pid2)) === Number(s2), 'المرحلة اتحدّثت في الكشف');
-ok(Number(await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='payroll' AND source_id=? AND stage_id=?`, pid2, s2)) === 1, 'تكاليف الكشف اتنقلت للمرحلة الجديدة');
-ok(Math.abs(await bal('payroll', pid2)) < 0.005 && Number(await val('SELECT reopened FROM payroll_runs WHERE id=?', pid2)) === 0, 'القيد متزن والكشف اتقفل تاني');
+// المرحلة المحمّلة لازم تكون ملهاش فرعي: مرحلة رئيسية ليها فرعية بتترفض في اليومية والرواتب
+const par = await insertRow('stages', { code: 'ST-P', name: 'رئيسية تجربة', seq: 98 }, ['code', 'name', 'seq']);
+await insertRow('stages', { code: 'ST-C', name: 'فرعية تجربة', seq: 99, parent_id: par }, ['code', 'name', 'seq', 'parent_id']);
+const e5 = await insertRow('employees', { code: 'E-R5', name: 'مباشر مرحلة', emp_type: 'daily', cost_class: 'direct', daily_rate: 100, default_stage_id: s1 }, ['code', 'name', 'emp_type', 'cost_class', 'daily_rate', 'default_stage_id']);
+let rej = false; try { await saveDoc('labor_sheet', { date: '2026-11-25', period_from: '2026-11-16', period_to: '2026-11-29', lines: [{ employee_id: e5, days: 1, stage_id: par }] }, null, U); } catch (err) { rej = /فرعية/.test(err.message); }
+ok(rej, 'اليومية بترفض التحميل على مرحلة رئيسية ليها فرعية');
+const e6 = await insertRow('employees', { code: 'E-R6', name: 'مباشر شهري 2', emp_type: 'monthly', cost_class: 'direct', monthly_salary: 3000, default_stage_id: s1 }, ['code', 'name', 'emp_type', 'cost_class', 'monthly_salary', 'default_stage_id']);
+let rej2 = false; try { await saveDoc('payroll', { month: '2026-10', date: '2026-10-31', lines: [{ employee_id: e6, base: 3000, allocations: [{ stage_id: par, percent: 100 }] }] }, null, U); } catch (err) { rej2 = /فرعية/.test(err.message); }
+ok(rej2, 'الرواتب بترفض التوزيع على مرحلة رئيسية ليها فرعية');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

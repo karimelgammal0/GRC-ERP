@@ -164,10 +164,11 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
 });
 
 // ---------------- كشف الرواتب الشهرية ----------------
+const leafDefault = (l) => { const id = byId('employees', l.employee_id)?.default_stage_id; const st = byId('stages', id); return st && leafStage(st) ? id : null; };
 function allocLabel(l) {
   if (classOf(l.employee_id) !== 'direct') return h('span.tag', 'لا يحتاج');
   const a = l.allocations;
-  if (!a?.length) return h('span', { style: { color: 'var(--ink2)' } }, `100% — ${nameOf('stages', byId('employees', l.employee_id)?.default_stage_id)}`);
+  if (!a?.length) return h('span', { style: { color: 'var(--ink2)' } }, (leafDefault(l) ? `100% — ${nameOf('stages', leafDefault(l))}` : 'اختر المرحلة (توزيع)'));
   return h('span', a.map((x) => `${x.percent}% ${nameOf('stages', x.stage_id)}${x.project_id ? ' / ' + nameOf('projects', x.project_id) : ''}`).join('، '));
 }
 // حساب الكشف: أجر اليوم = المرتب ÷ 30، وقيمة الإضافات/الاستقطاعات = أجر اليوم × الأيام
@@ -211,7 +212,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
   },
 });
 function allocModal(l, done) {
-  let rows = (l.allocations?.length ? l.allocations : [{ stage_id: byId('employees', l.employee_id)?.default_stage_id, percent: 100 }]).map((x) => ({ ...x }));
+  let rows = (l.allocations?.length ? l.allocations : [{ stage_id: leafDefault(l), percent: 100 }]).map((x) => ({ ...x }));
   const body = h('div'); const sumEl = h('b');
   const draw = () => {
     body.replaceChildren(h('table.lines', h('thead', h('tr', ['المشروع', 'البند', 'المرحلة', 'النسبة %', ''].map((x) => h('th', x)))),
