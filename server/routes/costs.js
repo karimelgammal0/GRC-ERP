@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { all } from '../db.js';
 import { can, canModule, need } from '../lib/perms.js';
 import { audit } from '../lib/core.js';
 import * as P3 from '../lib/phase3.js';
@@ -8,6 +9,25 @@ import { getConfig, basisCandidates, basisOf, productKinds, kindOf as kindFor, s
 export function costsRouter() {
   const r = Router();
   r.use((req, res, next) => (canModule(req.user, 'costs') ? next() : res.status(403).json({ error: 'ليس لديك صلاحية على موديول التكاليف' })));
+  // مراجعة المراحل: كل سطر تكلفة محمّل على مرحلة أب ليها مراحل فرعية فعّالة (المفروض يتحمّل على الفرعية بس) — بالمستند المصدر
+  const SRC = { labor: ['labor_sheets', 'hr', 'labor', 'كشف يومية'], payroll: ['payroll_runs', 'hr', 'payroll', 'كشف رواتب'], issue: ['stock_issues', 'inventory', 'issues', 'إذن صرف'], voucher: ['vouchers', 'finance', 'expenses', 'سند'] };
+  r.get('/stage-audit', async (req, res) => {
+    need(req.user, 'costs.stage-audit');
+    const from = /^\d{4}-\d{2}$/.test(req.query.from || '') ? req.query.from : null, to = /^\d{4}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
+    const rows = await all(`SELECT c.source_type, c.source_id, c.stage_id, s.name stage_name, COUNT(*) n, SUM(c.amount) amount, MIN(c.date) date
+      FROM cost_lines c JOIN stages s ON s.id=c.stage_id
+      WHERE EXISTS (SELECT 1 FROM stages x WHERE x.parent_id=s.id AND x.active=1) AND c.cost_class<>'transfer' AND c.source_type NOT IN ('ialloc','ireclass')
+        ${from ? 'AND substr(c.date,1,7)>=?' : ''} ${to ? 'AND substr(c.date,1,7)<=?' : ''}
+      GROUP BY c.source_type, c.source_id, c.stage_id, s.name ORDER BY MIN(c.date) DESC, c.source_id`, ...[from, to].filter(Boolean));
+    const out = [];
+    for (const x of rows) {
+      const m = SRC[x.source_type]; let no = null, kind = null;
+      if (m) { const d = await all(`SELECT no${['issue', 'voucher'].includes(x.source_type) ? ', kind' : ''} FROM ${m[0]} WHERE id=?`, x.source_id); no = d[0]?.no || null; kind = d[0]?.kind; }
+      const href = m && no ? `#/${x.source_type === 'issue' ? (kind === 'site' || kind === 'site_in' ? 'inventory/site-transfers' : kind === 'return' ? 'inventory/returns' : 'inventory/issues') : `${m[1]}/${m[2]}`}?id=${x.source_id}` : null;
+      out.push({ source: m ? m[3] : x.source_type, no, href, stage_id: x.stage_id, stage_name: x.stage_name, date: x.date, n: Number(x.n), amount: Math.round(Number(x.amount) * 100) / 100 });
+    }
+    res.json(out);
+  });
   r.get('/config', async (req, res) => { need(req.user, 'costs.config'); const c = await getConfig(); const kind = await kindFor(req.query.kind); res.json({ ...c, kind, kinds: await productKinds(), basis_meta: { ...basisOf(kind), pats: undefined }, candidates: await basisCandidates(c, kind) }); });
   r.put('/config', async (req, res) => { need(req.user, 'costs.config.edit'); const c = await saveConfig(req.body); await audit(req.user, 'config', 'costs', null, c); const kind = await kindFor(req.body.basis?.kind || req.query.kind); res.json({ ...c, kind, kinds: await productKinds(), basis_meta: { ...basisOf(kind), pats: undefined }, candidates: await basisCandidates(c, kind) }); });
   r.get('/sheet', async (req, res) => { need(req.user, 'costs.unit-cost'); res.json(await getSheet(String(req.query.month || ''), Number(req.query.project_id) || 0, req.query.kind || 'GRC')); });
