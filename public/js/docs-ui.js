@@ -42,7 +42,7 @@ export function docScreen(cfg) {
       });
       const setMode = (m) => { btnDocs.className = 'btn sm' + (m === 'docs' ? ' primary' : ''); btnDraft.className = 'btn sm' + (m === 'draft' ? ' primary' : ''); fb.style.display = m === 'docs' ? '' : 'none'; if (m === 'docs') fb.run(); else loadDrafts(); };
       if (canNew) draftRows().catch(() => {});
-      host.replaceChildren(pageHead(cfg.title, (typeof cfg.canCreate === 'function' ? cfg.canCreate() : cfg.canCreate) === false || (cfg.perm && !can(cfg.perm + '.create')) ? null : (cfg.newButtons ? h('span', { style: { display: 'inline-flex', gap: '8px' } }, cfg.newButtons.map((b) => h('button.btn.primary', { onclick: () => showEditor(null, b.init) }, `＋ ${b.label}`))) : h('button.btn.primary', { onclick: () => showEditor(null) }, `＋ ${cfg.newLabel || 'جديد'}`))), cfg.note ? h('div.note', cfg.note) : null, tabs, fb, tableHost);
+      host.replaceChildren(pageHead(cfg.title, (typeof cfg.canCreate === 'function' ? cfg.canCreate() : cfg.canCreate) === false || (cfg.perm && !can(cfg.perm + '.create')) ? null : (cfg.newButtons ? h('span', { style: { display: 'inline-flex', gap: '8px' } }, cfg.newButtons.map((b) => h('button.btn.primary', { onclick: () => showEditor(null, b.init) }, `＋ ${b.label}`))) : h('button.btn.primary', { onclick: () => showEditor(null) }, `＋ ${cfg.newLabel || 'جديد'}`))), cfg.note ? h('div.note', cfg.note) : null, tabs, fb, cfg.beforeTable ? cfg.beforeTable() : null, tableHost);
       fb.run();
     };
 

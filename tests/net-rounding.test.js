@@ -78,4 +78,16 @@ ok(Number(await val('SELECT total FROM external_advances WHERE id=?', xid)) === 
 ok(Math.abs(await empBal(e6) - 1250.5) < 0.005, 'رصيد الموظف = الافتتاحي + السلفة الخارجية');
 let xl = false; try { await saveDoc('external_advance', { date: '2026-11-29', treasury_id: tr, lines: [{ employee_id: e6, amount: 400 }] }, xid, U); } catch { xl = true; }
 ok(xl, 'السلفة الخارجية المعتمدة مقفولة للتعديل');
+// خصم سلفة خارجية من كشف الرواتب: بينقص الصافي ويتخصم من رصيد السلفة، ومينفعش يزيد عن الرصيد
+const balBefore = await empBal(e6);
+const pr3 = await saveDoc('payroll', { month: '2026-09', date: '2026-09-30', lines: [{ employee_id: e6, base: 3000, ext_advance: 400 }] }, null, U);
+const pid3 = pr3.id ?? pr3;
+ok(Number(await val('SELECT net FROM payroll_lines WHERE run_id=?', pid3)) === 2600, 'الصافي بعد خصم السلفة الخارجية');
+ok(Math.abs(await empBal(e6) - (balBefore - 400)) < 0.005 && Math.abs(await bal('payroll', pid3)) < 0.005, 'رصيد السلفة نقص والقيد متزن');
+let over = false; try { await saveDoc('payroll', { month: '2026-08', date: '2026-08-31', lines: [{ employee_id: e6, base: 3000, ext_advance: 99999 }] }, null, U); } catch (err) { over = /أكبر من رصيد/.test(err.message); }
+ok(over, 'مينفعش خصم سلفة أكبر من الرصيد');
+// كشف اليومية: خصم على أول سطر للعامل
+const sh3 = await saveDoc('labor_sheet', { date: '2026-11-26', period_from: '2026-11-15', period_to: '2026-11-28', lines: [{ employee_id: e5, days: 2, stage_id: s1, ext_advance: 50 }] }, null, U);
+const sid3 = sh3.id ?? sh3;
+ok(Number(await val('SELECT total FROM labor_sheets WHERE id=?', sid3)) === 150 && Math.abs(await bal('labor', sid3)) < 0.005, 'اليومية: 2×100 − 50 سلفة خارجية، والقيد متزن');
 console.log(`net-rounding: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

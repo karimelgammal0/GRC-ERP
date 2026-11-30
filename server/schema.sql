@@ -728,3 +728,5 @@ CREATE TABLE IF NOT EXISTS external_advance_lines (
   employee_id INTEGER NOT NULL REFERENCES employees(id),
   amount NUMERIC NOT NULL DEFAULT 0, notes TEXT
 );
+ALTER TABLE labor_sheet_lines ADD COLUMN IF NOT EXISTS ext_advance NUMERIC NOT NULL DEFAULT 0;   -- خصم سلفة خارجية في كشف اليومية (على أول سطر للعامل)
+ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ext_advance NUMERIC NOT NULL DEFAULT 0;   -- خصم سلفة خارجية في كشف الرواتب

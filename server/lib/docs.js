@@ -608,11 +608,17 @@ async function assertLeafStage(stage_id, who) {
   if (!stage_id) return;
   if (await get('SELECT 1 FROM stages WHERE parent_id=? AND active=1', stage_id)) throw new AppError(`«${who}»: المرحلة «${await nm('stages', stage_id)}» ليها مراحل فرعية — اختر المرحلة الفرعية`);
 }
+// خصم سلفة خارجية من كشف يومية/رواتب: مينفعش يزيد عن رصيد سلفة الموظف الحالي (الرصيد بيتحسب بعد إلغاء ترحيل نفس الكشف)
+async function checkExtAdvance(e, amount) {
+  if (!(amount > 0)) return;
+  const bal = r2(await val('SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=? AND employee_id=?', await acc('acc_employee_advances'), e.id));
+  if (amount > bal + 0.004) throw new AppError(`السلفة الخارجية المخصومة من «${e.name}» (${amount}) أكبر من رصيد سلفته (${bal})`);
+}
 DOCS.labor_sheet = {
   locked: (cur) => cur.status === 'posted' && !cur.reopened,
   relock: async (id) => { await run('UPDATE labor_sheets SET reopened=0 WHERE id=?', id); },
   table: 'labor_sheets', lines: 'labor_sheet_lines', fk: 'sheet_id', seq: 'labor_sheet',
-  cols: ['date', 'notes', 'period_from', 'period_to', 'period_name'], lineCols: ['employee_id', 'days', 'ot_days', 'rate', 'other_additions', 'other_deductions', 'advance', 'amount', 'cost_class', 'project_id', 'item_id', 'stage_id', 'notes'],
+  cols: ['date', 'notes', 'period_from', 'period_to', 'period_name'], lineCols: ['employee_id', 'days', 'ot_days', 'rate', 'other_additions', 'other_deductions', 'advance', 'ext_advance', 'amount', 'cost_class', 'project_id', 'item_id', 'stage_id', 'notes'],
   blank: (l) => !l.employee_id,
   async validate(p, lines, id) {
     // مدة الأجور: من/إلى (مطلوبين في الكشف الجديد) + اسم المدة تلقائي YYYY/NN بترقيم متسلسل لكل سنة
@@ -634,6 +640,7 @@ DOCS.labor_sheet = {
         firstOf.set(Number(l.employee_id), l); continue;
       }
       f.advance = r2(num(f.advance) + num(l.advance)); l.advance = 0; l.rate = f.rate;
+      f.ext_advance = r2(num(f.ext_advance) + num(l.ext_advance)); l.ext_advance = 0;
       f.other_additions = r2(num(f.other_additions) + num(l.other_additions)); l.other_additions = 0;
       f.other_deductions = r2(num(f.other_deductions) + num(l.other_deductions)); l.other_deductions = 0;
     }
@@ -641,13 +648,15 @@ DOCS.labor_sheet = {
       const e = await get('SELECT * FROM employees WHERE id=?', l.employee_id);
       if (!e) throw new AppError('عامل غير موجود');
       l.advance = r2(l.advance); if (l.advance < 0) throw new AppError('سلفة المدة لا يمكن أن تكون سالبة');
+      l.ext_advance = r2(l.ext_advance); if (l.ext_advance < 0) throw new AppError('السلفة الخارجية لا يمكن أن تكون سالبة');
+      await checkExtAdvance(e, l.ext_advance);
       l.days = num(l.days); l.ot_days = num(l.ot_days); l.other_additions = r2(l.other_additions); l.other_deductions = r2(l.other_deductions);
       if (l.days < 0 || l.ot_days < 0 || l.other_additions < 0 || l.other_deductions < 0) throw new AppError('القيم لا يمكن أن تكون سالبة');
       if (!(l.days + l.ot_days > 0)) throw new AppError(`أيام الأساسي أو السهرات للعامل «${e.name}» لازم تكون أكبر من صفر`);
       l.cost_class = e.cost_class;
       if (l.rate === undefined || l.rate === null || l.rate === '') l.rate = e.daily_rate;
       // قيمة الأساسي = أيام الأساسي × اليومية، قيمة السهرات = أيام السهرات × اليومية، والصافي = الأساسي + السهرات + إضافات أخرى − خصومات أخرى − سلفة المدة
-      l.rate = num(l.rate); l.amount = r2(l.days * l.rate + l.ot_days * l.rate + l.other_additions - l.other_deductions - l.advance);
+      l.rate = num(l.rate); l.amount = r2(l.days * l.rate + l.ot_days * l.rate + l.other_additions - l.other_deductions - l.advance - l.ext_advance);
       if (e.cost_class !== 'direct') { l.stage_id = l.stage_id || null; }
       if (e.cost_class === 'direct') await assertLeafStage(l.stage_id, e.name);
       await checkDims(l.project_id, l.item_id, l.stage_id, e.cost_class === 'direct');
@@ -665,12 +674,13 @@ DOCS.labor_sheet = {
     for (const l of doc.lines) {
       // التكلفة = الأساسي + السهرات + إضافات أخرى، والمستحق للعامل = الصافي، وخصومات أخرى تروح لاستقطاعات العاملين
       // (الصافي بعد التقريب + السلفة + الخصومات) — فرق التقريب (أقل من نص جنيه) بيدخل في تكلفة الأجور عشان القيد يفضل متزن
-      const cost = r2(l.amount + l.advance + l.other_deductions);
+      const cost = r2(l.amount + l.advance + l.ext_advance + l.other_deductions);
       total += l.amount; ded += l.other_deductions;
       const dims = { project_id: l.project_id, item_id: l.item_id, stage_id: l.stage_id };
       out.push(...await wageLines(l.cost_class, l.stage_id, cost, { ...dims, employee_id: l.employee_id }));
       netByEmp.set(l.employee_id, r2((netByEmp.get(l.employee_id) || 0) + l.amount));
       if (l.advance) out.push(cr(await acc('acc_employee_advances'), l.advance, { employee_id: l.employee_id }));
+      if (l.ext_advance) out.push(cr(await acc('acc_employee_advances'), l.ext_advance, { employee_id: l.employee_id, description: 'خصم سلفة خارجية' }));
       await insertRow('cost_lines', { date: doc.date, source_type: 'labor', source_id: doc.id, source_line_id: l.id, cost_type: 'labor', cost_class: l.cost_class, ...dims,
         employee_id: l.employee_id, qty: r2(l.days + l.ot_days), amount: cost, description: doc.no },
       ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'stage_id', 'employee_id', 'qty', 'amount', 'description']);
@@ -779,7 +789,7 @@ DOCS.payroll = {
   locked: (cur) => cur.status === 'posted' && !cur.reopened,
   relock: async (id) => { await run('UPDATE payroll_runs SET reopened=0 WHERE id=?', id); },
   table: 'payroll_runs', lines: 'payroll_lines', fk: 'run_id', seq: 'payroll',
-  cols: ['month', 'date', 'notes'], lineCols: ['employee_id', 'base', 'additions_days', 'additions', 'deductions_days', 'deductions', 'other_additions', 'other_deductions', 'net', 'cost_class', 'notes'],
+  cols: ['month', 'date', 'notes'], lineCols: ['employee_id', 'base', 'additions_days', 'additions', 'deductions_days', 'deductions', 'other_additions', 'other_deductions', 'ext_advance', 'net', 'cost_class', 'notes'],
   blank: (l) => !l.employee_id,
   async enrich(h) {
     for (const l of h.lines) l.allocations = await all('SELECT * FROM payroll_allocations WHERE line_id=?', l.id);
@@ -799,7 +809,9 @@ DOCS.payroll = {
       if (l.base < 0 || l.additions_days < 0 || l.deductions_days < 0 || l.other_additions < 0 || l.other_deductions < 0) throw new AppError('القيم لا يمكن أن تكون سالبة');
       // أجر اليوم = المرتب الشهري ÷ 30، وقيمة الإضافات/الاستقطاعات = أجر اليوم × عدد الأيام
       const day = l.base / 30; l.additions = r2(day * l.additions_days); l.deductions = r2(day * l.deductions_days);
-      l.net = Math.round(l.base + l.additions - l.deductions + l.other_additions - l.other_deductions); // الصافي لأقرب رقم صحيح
+      l.ext_advance = r2(l.ext_advance); if (l.ext_advance < 0) throw new AppError('السلفة الخارجية لا يمكن أن تكون سالبة');
+      await checkExtAdvance(e, l.ext_advance);
+      l.net = Math.round(l.base + l.additions - l.deductions + l.other_additions - l.other_deductions - l.ext_advance); // الصافي لأقرب رقم صحيح
       if (l.net < 0) throw new AppError(`صافي راتب «${e.name}» سالب`);
       l.cost_class = e.cost_class;
       if (e.cost_class === 'direct') {
@@ -814,7 +826,7 @@ DOCS.payroll = {
   async post(doc, user, p) {
     const out = []; let gross = 0, ded = 0, net = 0;
     for (const [i, l] of doc.lines.entries()) {
-      const lineDed = r2(l.deductions + l.other_deductions), cost = r2(l.net + lineDed); // التكلفة = الصافي (بعد التقريب) + الاستقطاعات، فرق التقريب بيدخل في تكلفة الأجور
+      const lineDed = r2(l.deductions + l.other_deductions), cost = r2(l.net + lineDed + l.ext_advance); // التكلفة = الصافي (بعد التقريب) + الاستقطاعات، فرق التقريب بيدخل في تكلفة الأجور
       gross += cost; ded += lineDed; net += l.net;
       const allocs = l.cost_class === 'direct' ? (p.lines[i].allocations || []) : [{ project_id: null, item_id: null, stage_id: null, percent: 100 }];
       let used = 0;
@@ -828,6 +840,7 @@ DOCS.payroll = {
         ['date', 'source_type', 'source_id', 'source_line_id', 'cost_type', 'cost_class', 'project_id', 'item_id', 'stage_id', 'employee_id', 'qty', 'amount', 'description']);
       };
       out.push(cr(await acc('acc_wages_payable'), l.net, { employee_id: l.employee_id }));
+      if (l.ext_advance) out.push(cr(await acc('acc_employee_advances'), l.ext_advance, { employee_id: l.employee_id, description: 'خصم سلفة خارجية' }));
     };
     if (ded) out.push(cr(await acc('acc_deductions_payable'), r2(ded)));
     await run('UPDATE payroll_runs SET gross=?, deductions=?, net=? WHERE id=?', r2(gross), r2(ded), r2(net), doc.id);

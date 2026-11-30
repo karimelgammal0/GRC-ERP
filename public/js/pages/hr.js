@@ -8,7 +8,7 @@ const classOf = (id) => byId('employees', id)?.cost_class;
 // يومية العمالة: قيمة الأساسي = أيام الأساسي × اليومية، قيمة السهرات = أيام السهرات × اليومية
 const lbBasic = (l) => Math.round(((Number(l.days) || 0) * (Number(l.rate) || 0)) * 100) / 100;
 const lbOt = (l) => Math.round(((Number(l.ot_days) || 0) * (Number(l.rate) || 0)) * 100) / 100;
-const lbNet = (l) => Math.round((lbBasic(l) + lbOt(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0) - (Number(l.advance) || 0)) * 100) / 100;
+const lbNet = (l) => Math.round((lbBasic(l) + lbOt(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0) - (Number(l.advance) || 0) - (Number(l.ext_advance) || 0)) * 100) / 100;
 
 // العامل الواحد ممكن يشتغل في أكتر من مرحلة: سطر لكل مرحلة، والأسطر المتجاورة لنفس العامل (نفس _g) بتتدمج في الاسم والمسلسل والأجر والسلفة والصافي
 let gSeq = 0;
@@ -17,14 +17,14 @@ const grpOf = (ctx, l) => (l.employee_id ? ctx.lines.filter((x) => x.employee_id
 // المرحلة الافتراضية للعامل: لو ليها مراحل فرعية بيختار المستخدم الفرعية بنفسه، ولو مالهاش بتتحط زي ما هي
 const mainStageOf = (id) => { const st = byId('stages', id); return st && leafStage(st) ? st.id : null; };
 // السلفة بتتسجل على أول سطر للعامل بس
-const zeroNonFirst = (lines) => { const seen = new Set(); lines.forEach((l) => { if (!l.employee_id) return; const k = gKey(l); if (seen.has(k)) l.advance = l.other_additions = l.other_deductions = 0; else seen.add(k); }); };
+const zeroNonFirst = (lines) => { const seen = new Set(); lines.forEach((l) => { if (!l.employee_id) return; const k = gKey(l); if (seen.has(k)) l.advance = l.other_additions = l.other_deductions = l.ext_advance = 0; else seen.add(k); }); };
 // تجميع أسطر كشف قديم/محمّل: كل عامل أسطره ورا بعض، والسلفة مجمّعة على أول سطر
 const groupLines = (lines) => {
   const order = []; const m = new Map();
   lines.forEach((l, i) => { const k = l.employee_id ? `e${l.employee_id}` : `x${i}`; if (!m.has(k)) { m.set(k, []); order.push(k); } m.get(k).push(l); });
   const out = [];
-  for (const k of order) { const g = ++gSeq; const ls = m.get(k); const sum = (k) => Math.round(ls.reduce((a, l) => a + (Number(l[k]) || 0), 0) * 100) / 100; const adv = sum('advance'), add = sum('other_additions'), ded = sum('other_deductions');
-    ls.forEach((l, i) => { l._g = g; l.rate = ls[0].rate; l.advance = i === 0 ? adv : 0; l.other_additions = i === 0 ? add : 0; l.other_deductions = i === 0 ? ded : 0; out.push(l); }); }
+  for (const k of order) { const g = ++gSeq; const ls = m.get(k); const sum = (k) => Math.round(ls.reduce((a, l) => a + (Number(l[k]) || 0), 0) * 100) / 100; const adv = sum('advance'), add = sum('other_additions'), ded = sum('other_deductions'), xad = sum('ext_advance');
+    ls.forEach((l, i) => { l._g = g; l.rate = ls[0].rate; l.advance = i === 0 ? adv : 0; l.other_additions = i === 0 ? add : 0; l.other_deductions = i === 0 ? ded : 0; l.ext_advance = i === 0 ? xad : 0; out.push(l); }); }
   return out;
 };
 const grpNet = (l, ctx) => Math.round(grpOf(ctx, l).reduce((a, x) => a + lbNet(x), 0));
@@ -89,15 +89,15 @@ const printLabor = (doc) => {
   const lines = groupLines(doc.lines.map((l) => ({ ...l }))); const first = new Set(); const grp = {};
   lines.forEach((l) => { (grp[l._g] ||= []).push(l); });
   const net = (l) => { if (first.has(l._g)) return ''; first.add(l._g); return Math.round(grp[l._g].reduce((a, x) => a + lbNet(x), 0)); };
-  const rows = lines.map((l) => { const n = net(l); return [nameOf('employees', l.employee_id), fq(l.days), fq(l.ot_days), fmt(l.rate), fmt(lbBasic(l)), fmt(lbOt(l)), fmt(lbBasic(l) + lbOt(l)),
+  const rows = lines.map((l) => { const n = net(l); return [nameOf('employees', l.employee_id), fq(l.days), fq(l.ot_days), fmt(l.rate), fmt(lbBasic(l)), fmt(lbOt(l)), fmt(l.ext_advance), fmt(lbBasic(l) + lbOt(l)),
     fmt(l.other_additions), fmt(l.other_deductions), fmt(l.advance), n === '' ? '' : fmt(n, 0), nameOf('projects', l.project_id), nameOf('project_items', l.item_id), l.stage_id ? nameOf('stages', l.stage_id) : INDIRECT]; });
   const T = (f) => lines.reduce((a, l) => a + (Number(f(l)) || 0), 0); const emps = new Set(lines.map((l) => l.employee_id)).size;
   const wages = T((l) => lbBasic(l) + lbOt(l)), add = T((l) => l.other_additions), ded = T((l) => l.other_deductions), adv = T((l) => l.advance), netT = sumNets(lines);
   const { rows: sr, tot } = stageSummary(lines);
   printSheet({ title: 'كشف يومية العمالة', no: doc.no, date: doc.date, landscape: true,
     meta: [['المدة', `${doc.period_from} → ${doc.period_to}`], ['اسم المدة', doc.period_name], ['عدد العاملين', fq(emps)]],
-    cols: ['العامل', 'أيام أساسي', 'أيام سهرات', 'اليومية', 'قيمة الأساسي', 'قيمة السهرات', 'إجمالي الأجر', 'إضافات', 'خصومات', 'سلفة', 'الصافي', 'المشروع', 'البند', 'المرحلة'], rows,
-    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(netT, 0), '', '', ''],
+    cols: ['العامل', 'أيام أساسي', 'أيام سهرات', 'اليومية', 'قيمة الأساسي', 'قيمة السهرات', 'سلفة خارجية', 'إجمالي الأجر', 'إضافات', 'خصومات', 'سلفة', 'الصافي', 'المشروع', 'البند', 'المرحلة'], rows,
+    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(T((l) => l.ext_advance)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(netT, 0), '', '', ''],
     totals: [['عدد العاملين', fq(emps)], ['إجمالي الأجور', fmt(wages)], ['الإضافات', fmt(add)], ['الخصومات', fmt(ded)], ['السلف', fmt(adv)], ['صافي المنصرف', fmt(netT, 0)]],
     sections: [{ title: 'ملخص حسب المرحلة', cols: ['المرحلة', 'أيام أساسي', 'أيام سهرات', 'قيمة الأساسي', 'قيمة السهرات', 'إجمالي الأجور'], rows: sr.map((r) => [r.name, fq(r.days), fq(r.ot), fmt(r.basic), fmt(r.otv), fmt(r.wages)]),
       foot: ['الإجمالي', fq(tot.days), fq(tot.ot), fmt(tot.basic), fmt(tot.otv), fmt(tot.wages)] }],
@@ -134,6 +134,7 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
       { k: 'days', l: 'أيام أساسي', t: 'number', w: '75px', step: '0.25', blankZero: true }, { k: 'ot_days', l: 'أيام سهرات', t: 'number', w: '75px', step: '0.25', blankZero: true },
       { k: 'rate', l: 'اليومية', t: 'number', w: '120px', minW: '120px', merge: true, readonly: true, onChange: (v, l, ctx) => { grpOf(ctx, l).forEach((x) => { x.rate = v; }); } },
       { l: 'قيمة الأساسي', calc: (l) => lbBasic(l), fmt: (v) => fmt(v), w: '90px' }, { l: 'قيمة السهرات', calc: (l) => lbOt(l), fmt: (v) => fmt(v), w: '90px' },
+      { k: 'ext_advance', l: 'سلفة خارجية', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true },
       { k: 'other_additions', l: 'إضافات أخرى', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true }, { k: 'other_deductions', l: 'خصومات أخرى', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true },
       { k: 'advance', l: 'سلفة المدة', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true, readonly: true },
       { l: 'صافي المنصرف', calc: (l, ctx) => grpNet(l, ctx), fmt: (v) => fmt(v, 0), w: '100px', merge: true },
@@ -163,7 +164,7 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
   },
 });
 
-export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true,
+export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, beforeTable: () => balHost,
   type: 'external_advance', title: 'سلف خارجية', noun: 'سلفة', newLabel: 'سلفة جديدة',
   note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في أرصدة السلف فوق.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
@@ -181,8 +182,9 @@ export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lo
 });
 
 // صفحة «سلف خارجية»: أرصدة السلف السابقة للموظفين والعمال فوق، وتحتها بيان السلف الصادرة وإضافة سلفة جديدة
+const balHost = h('div');
 export const externalAdvancesPage = async (root) => {
-  const top = h('div'); const body = h('div'); root.replaceChildren(top, body);
+  const top = balHost; const body = h('div'); root.replaceChildren(body);
   const drawBalances = async () => {
     const rows = await GET('/helpers/external-advances/balances');
     const T = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
@@ -191,7 +193,7 @@ export const externalAdvancesPage = async (root) => {
       h('tbody', rows.map((r) => h('tr', h('td', r.code), h('td', r.name), h('td', r.emp_type === 'daily' ? 'يومية' : 'شهري'), h('td.num', fmt(r.opening)), h('td.num', fmt(r.external)), h('td.num', fmt(r.daily)), h('td.num', fmt(r.deducted)), h('td.num', h('b', fmt(r.balance)))))),
       h('tfoot', h('tr.tot', h('td', ''), h('td', h('b', 'الإجمالي')), h('td', ''), h('td.num', fmt(T('opening'))), h('td.num', fmt(T('external'))), h('td.num', fmt(T('daily'))), h('td.num', fmt(T('deducted'))), h('td.num', h('b', fmt(T('balance')))))))) : h('div.note', 'لا توجد أرصدة سلف بعد — الأرصدة السابقة بتتسجّل من الأرصدة الافتتاحية ← السلف الخارجية.')));
   };
-  await drawBalances(); await externalAdvancesDocs(body);
+  await externalAdvancesDocs(body); await drawBalances();
   root.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => { drawBalances().catch(() => {}); }, 1200); });
 };
 
@@ -207,16 +209,16 @@ function allocLabel(l) {
 const rd2 = (x) => Math.round(x * 100) / 100;
 const pAdd = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.additions_days) || 0));
 const pDed = (l) => rd2(((Number(l.base) || 0) / 30) * (Number(l.deductions_days) || 0));
-const pNet = (l) => Math.round((Number(l.base) || 0) + pAdd(l) - pDed(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0));
+const pNet = (l) => Math.round((Number(l.base) || 0) + pAdd(l) - pDed(l) + (Number(l.other_additions) || 0) - (Number(l.other_deductions) || 0) - (Number(l.ext_advance) || 0));
 // طباعة كشف الرواتب بنفس ترتيب الجدول على الشاشة (بعد الترتيب بالضغط على عنوان العمود)
 const printPayroll = (doc) => {
   const ls = doc.lines.filter((l) => l.employee_id); const T = (f) => ls.reduce((a, l) => a + (Number(f(l)) || 0), 0);
   const gross = T((l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)), ded = T((l) => pDed(l) + (Number(l.other_deductions) || 0)), netT = T(pNet);
   printSheet({ title: 'كشف الرواتب الشهرية', no: doc.no, date: doc.date, landscape: true, meta: [['الشهر', doc.month], ['عدد العاملين', fq(ls.length)]],
-    cols: ['م', 'العامل', 'المرتب الأساسي', 'أيام الإضافات', 'قيمة الإضافات', 'أيام الاستقطاعات', 'قيمة الاستقطاعات', 'إضافات أخرى', 'خصومات أخرى', 'الصافي'],
-    rows: ls.map((l, i) => [String(i + 1), nameOf('employees', l.employee_id), fmt(l.base), fq(l.additions_days), fmt(pAdd(l)), fq(l.deductions_days), fmt(pDed(l)), fmt(l.other_additions), fmt(l.other_deductions), fmt(pNet(l), 0)]),
-    foot: ['', 'الإجمالي', fmt(T((l) => l.base)), '', fmt(T(pAdd)), '', fmt(T(pDed)), fmt(T((l) => l.other_additions)), fmt(T((l) => l.other_deductions)), fmt(netT, 0)],
-    totals: [['الإجمالي', fmt(gross)], ['الاستقطاعات', fmt(ded)], ['صافي المستحق', fmt(netT, 0)]],
+    cols: ['م', 'العامل', 'المرتب الأساسي', 'أيام الإضافات', 'قيمة الإضافات', 'أيام الاستقطاعات', 'قيمة الاستقطاعات', 'سلفة خارجية', 'إضافات أخرى', 'خصومات أخرى', 'الصافي'],
+    rows: ls.map((l, i) => [String(i + 1), nameOf('employees', l.employee_id), fmt(l.base), fq(l.additions_days), fmt(pAdd(l)), fq(l.deductions_days), fmt(pDed(l)), fmt(l.ext_advance), fmt(l.other_additions), fmt(l.other_deductions), fmt(pNet(l), 0)]),
+    foot: ['', 'الإجمالي', fmt(T((l) => l.base)), '', fmt(T(pAdd)), '', fmt(T(pDed)), fmt(T((l) => l.ext_advance)), fmt(T((l) => l.other_additions)), fmt(T((l) => l.other_deductions)), fmt(netT, 0)],
+    totals: [['الإجمالي', fmt(gross)], ['الاستقطاعات', fmt(ded)], ['سلف خارجية', fmt(T((l) => l.ext_advance))], ['صافي المستحق', fmt(netT, 0)]],
     notes: doc.notes, module: 'hr', by: doc.created_by_name, sign: ['معدّ الكشف', 'مسؤول الموارد البشرية', 'المدير المالي', 'المدير العام'] });
 };
 export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print: printPayroll, printScreenOrder: true,
@@ -230,6 +232,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
       { k: 'base', l: 'المرتب الأساسي', t: 'number', w: '120px', readonly: true },
       { k: 'additions_days', blankZero: true, l: 'أيام الإضافات', t: 'number', w: '90px' }, { l: 'قيمة الإضافات', calc: (l) => pAdd(l), fmt: (v) => fmt(v), w: '100px' },
       { k: 'deductions_days', blankZero: true, l: 'أيام الاستقطاعات', t: 'number', w: '90px' }, { l: 'قيمة الاستقطاعات', calc: (l) => pDed(l), fmt: (v) => fmt(v), w: '100px' },
+      { k: 'ext_advance', blankZero: true, l: 'سلفة خارجية', t: 'number', w: '100px' },
       { k: 'other_additions', blankZero: true, l: 'إضافات أخرى', t: 'number', w: '100px' }, { k: 'other_deductions', blankZero: true, l: 'خصومات أخرى', t: 'number', w: '100px' },
       { l: 'الصافي', calc: (l) => pNet(l), fmt: (v) => fmt(v, 0), w: '110px' },
       { l: 'توزيع التكلفة', sortVal: (l) => allocLabel(l).textContent, render: (l, ctx, ro) => {
@@ -238,7 +241,7 @@ export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print
         return box; } }] },
     tools: [{ label: 'تحميل كل الشهريين', run: (ctx) => {
       const rows = L.employees.filter((e) => e.active && e.emp_type === 'monthly'); if (!rows.length) throw new Error('لا يوجد عاملين شهريين — أضفهم من الإعدادات ← العاملين');
-      ctx.setLines(rows.map((e) => ({ employee_id: e.id, base: e.monthly_salary, additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0, allocations: [] })));
+      ctx.setLines(rows.map((e) => ({ employee_id: e.id, base: e.monthly_salary, additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0, ext_advance: 0, allocations: [] })));
     } }],
     totals: (ctx) => [['الإجمالي', fmt(total(ctx.lines, (l) => (Number(l.base) || 0) + pAdd(l) + (Number(l.other_additions) || 0)))], ['الاستقطاعات', fmt(total(ctx.lines, (l) => pDed(l) + (Number(l.other_deductions) || 0)))], ['صافي المستحق', fmt(total(ctx.lines, (l) => pNet(l)), 0), 'ok']],
   },

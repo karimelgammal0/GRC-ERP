@@ -235,7 +235,7 @@ export function helperRouter() {
         COALESCE((SELECT SUM(debit-credit) FROM journal_lines WHERE account_id=? AND employee_id=e.id),0) balance
       FROM employees e WHERE e.active=1 ORDER BY e.code`, advAcc);
     res.json(rows.map((x) => ({ ...x, opening: r2(x.opening), external: r2(x.external), daily: r2(x.daily), balance: r2(x.balance), deducted: r2(x.opening + x.external + x.daily - x.balance) }))
-      .filter((x) => x.opening || x.external || x.daily || x.balance));
+      .filter((x) => Math.abs(x.balance) > 0.004));
   });
   // سلف العمال اليومية المصروفة داخل مدة معينة (مجمّعة لكل عامل) + بداية المدة الجديدة (اليوم التالي لنهاية آخر مدة)
   r.get('/labor-advances', async (req, res) => {
