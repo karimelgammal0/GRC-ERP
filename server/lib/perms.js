@@ -26,7 +26,7 @@ export const CATALOG = [
   { id: 'accounts', title: 'الحسابات', pages: [
     P('chart', 'دليل الحسابات', [...CRUD, ['import', 'استيراد CSV']]), P('periods', 'الفترات المالية', [['generate', 'إنشاء فترات سنة'], ['toggle', 'قفل / فتح فترة']]),
     P('journals', 'قيود اليومية', CRUD), P('templates', 'نماذج القيود', CRUD), P('account-links', 'ربط الحسابات', [['edit', 'تعديل الربط']]), P('sequences', 'ترقيم المستندات', [['edit', 'تعديل']])] },
-  { id: 'production', title: 'الإنتاج التام', pages: [P('log', 'سجل الإنتاج التام', DOC), P('quantities', 'كميات الإنتاج التام'), P('fg-stock', 'مخزن المنتجات التامة')] },
+  { id: 'production', title: 'الإنتاج التام', pages: [P('log', 'سجل الإنتاج التام', [...DOC, ['approve', 'اعتماد سجل إنتاج (مسودة ← معتمد)']]), P('quantities', 'كميات الإنتاج التام'), P('fg-stock', 'مخزن المنتجات التامة')] },
   { id: 'sales', title: 'المبيعات والمستخلصات', pages: [P('deliveries', 'إذونات تسليم للعملاء', DOC), P('certificates', 'مستخلصات العملاء', DOC), P('client-balances', 'أرصدة العملاء وأعمار الديون'), P('client-statement', 'كشف حساب عميل'), P('profitability', 'ربحية المشروعات')] },
   { id: 'costs', title: 'تكاليف', pages: [
     P('unit-cost', 'تكلفة المتر', [['save', 'حفظ المدخلات'], ['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('alloc', 'توزيع التكاليف غير المباشرة', [['approve', 'اعتماد التوزيع'], ['reopen', 'إعادة فتح توزيع معتمد']]), P('history', 'سجل أسعار المتر'), P('projects-cost', 'تكاليف مشروعات (تكلفة المنتج التام)', [['save', 'حفظ المرحّل'], ['approve', 'اعتماد تكلفة المنتج التام'], ['reopen', 'إعادة فتح تشغيل معتمد']]), P('config', 'ربط المراحل والمواد', [['edit', 'تعديل']])] },

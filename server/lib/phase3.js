@@ -6,10 +6,10 @@
 //   • المستخلص: إذونات التسليم غير المستخلصة + خصومات وإضافات مكوّدة (نسبة أو رقم)
 // ============================================================
 import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
-import { acc, nextNo, getSetting } from './core.js';
+import { acc, nextNo, getSetting, audit } from './core.js';
 import { postJournal, replaceJournal, deleteJournals } from './gl.js';
 import { addMove, settle, removeMoves, stockOf, stockAsOf, onRecost } from './stock.js';
-import { DOCS } from './docs.js';
+import { DOCS, getDoc, saveDoc } from './docs.js';
 import { computeLive, getPeriod, getSheet } from './costing.js';
 export { DOCS };
 
@@ -59,8 +59,26 @@ DOCS.production_log = {
     }
   },
   async unpost(cur) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); },
-  async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); },
+  async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.draft = h.status === 'draft'; },
 };
+/** تسجيل إنتاج كـ«مسودة» (مش داخل في الحسابات لحد ما يُعتمد): بيتعمل بنفس مسار saveDoc العادي وبعدين بيتحوّل status لـ draft */
+export async function saveDraftProductionLog(p, user) {
+  const doc = await saveDoc('production_log', p, null, user);
+  await run(`UPDATE production_logs SET status='draft' WHERE id=?`, doc.id);
+  return await getDoc('production_log', doc.id);
+}
+/** اعتماد سجل إنتاج مسودة: بيحوّله لـ posted فيدخل حسابات الإنتاج (كميات الشهر، تشغيل التكلفة...) */
+export async function approveProductionLog(id, user) {
+  return await tx(async () => {
+    const cur = await get('SELECT * FROM production_logs WHERE id=?', id);
+    if (!cur) throw new AppError('سجل الإنتاج غير موجود', 404);
+    if (cur.status !== 'draft') throw new AppError('سجل الإنتاج مش مسودة (إما معتمد بالفعل أو ملغي)');
+    await runLock(monthOf(cur.date), cur.project_id, 'اعتماد سجل إنتاج فيه');
+    await run(`UPDATE production_logs SET status='posted' WHERE id=?`, id);
+    await audit(user, 'approve', 'production_log', id, { no: cur.no });
+    return await getDoc('production_log', id);
+  });
+}
 
 /** كميات وأمتار الإنتاج التام في شهر (لمشروع أو لكل المشروعات) */
 export async function monthProduction(month, projectId = null) {

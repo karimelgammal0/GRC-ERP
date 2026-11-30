@@ -5,7 +5,7 @@ import { stockOf } from '../lib/stock.js';
 import { nextNo, peekNo, audit, acc } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
 import { insertRow } from '../db.js';
-import { notePending, noteStartJob } from '../lib/phase3.js';
+import { notePending, noteStartJob, approveProductionLog } from '../lib/phase3.js';
 
 const MODULE_OF = {
   purchase_request: 'purchases', purchase_order: 'purchases', goods_receipt: 'purchases', purchase_invoice: 'purchases', purchase_return: 'purchases',
@@ -176,6 +176,11 @@ export async function docRouter() {
     if (await get(`SELECT 1 FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id WHERE dl.note_id=? AND c.status='posted' LIMIT 1`, id)) throw new AppError('الإذن داخل في مستخلص — ألغِ المستخلص أولاً');
     await run('DELETE FROM delivery_note_approvals WHERE id=?', last.id);
     await audit(req.user, 'unapprove', 'delivery_note', id, { step: last.job_name }); res.json({ ok: true });
+  });
+  // اعتماد سجل إنتاج مسودة (دخل البرنامج كمسودة — مثلاً استيراد من شيت متابعة يومي — ولسه محتاج اعتماد المدير يدوياً قبل ما يدخل حسابات الإنتاج)
+  await r.post('/production_log/:id/approve', async (req, res) => {
+    const id = Number(req.params.id); allow(req, 'production_log', await kindOf('production_log', id), 'approve');
+    res.json(await approveProductionLog(id, req.user));
   });
   await r.post('/:type/:id/void', async (req, res) => { known(req.params.type); const id = Number(req.params.id); allow(req, req.params.type, await kindOf(req.params.type, id), 'void'); res.json(await voidDoc(req.params.type, id, req.user)); });
   await r.post('/:type/:id/restore', async (req, res) => { known(req.params.type); const id = Number(req.params.id); allow(req, req.params.type, await kindOf(req.params.type, id), 'void'); res.json(await restoreDoc(req.params.type, id, req.user)); });

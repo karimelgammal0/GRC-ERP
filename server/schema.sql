@@ -595,7 +595,7 @@ CREATE TABLE IF NOT EXISTS production_logs (     -- سجل الإنتاج الت
   id SERIAL PRIMARY KEY,
   no TEXT NOT NULL UNIQUE, date TEXT NOT NULL,
   project_id INTEGER NOT NULL REFERENCES projects(id),
-  notes TEXT, status TEXT NOT NULL DEFAULT 'posted',
+  notes TEXT, status TEXT NOT NULL DEFAULT 'posted',   -- posted | draft (مسودة لسه مادخلتش حسابات الإنتاج لحد ما تُعتمد يدوياً) | void
   created_by INTEGER, created_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
 );
 CREATE TABLE IF NOT EXISTS production_log_lines (

@@ -218,7 +218,7 @@ export function table({ cols, rows, onRow, empty = 'لا توجد بيانات',
 }
 
 export const badge = (txt, kind = '') => h('span.badge' + (kind ? '.' + kind : ''), txt);
-export const statusBadge = (s) => ({ posted: badge('معتمد', 'ok'), void: badge('ملغي', 'bad'), open: badge('مفتوح', 'info'), partial: badge('جزئي', 'warn'), received: badge('تم الاستلام', 'ok'), closed: badge('مغلق', ''), ordered: badge('تم الأمر', 'ok') }[s] || badge(s));
+export const statusBadge = (s) => ({ posted: badge('معتمد', 'ok'), void: badge('ملغي', 'bad'), open: badge('مفتوح', 'info'), partial: badge('جزئي', 'warn'), received: badge('تم الاستلام', 'ok'), closed: badge('مغلق', ''), ordered: badge('تم الأمر', 'ok'), draft: badge('مسودة — في انتظار الاعتماد', 'warn') }[s] || badge(s));
 
 // ---------- صفحات ----------
 export function pageHead(title, ...actions) { return h('div.page-head', h('h2', title), h('span.grow'), actions); }
