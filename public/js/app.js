@@ -1,5 +1,5 @@
 import { h, GET, POST, META, APP, can, loadLookups, loadMeta, toast, modal, formGrid } from './core.js';
-import { masterPage, generalPage, sequencesPage, openingPage, usersPage, jobsPage, auditPage } from './pages/settings.js';
+import { masterPage, generalPage, sequencesPage, openingPage, usersPage, jobsPage, auditPage, impersonatePage } from './pages/settings.js';
 import * as inv from './pages/inventory.js';
 import * as pur from './pages/purchases.js';
 import * as hr from './pages/hr.js';
@@ -42,7 +42,7 @@ const NAV = [
     ['clients', 'العملاء', M('clients')], ['projects', 'المشروعات', M('projects')], ['project-items', 'بنود المشروعات', M('project_items')], ['deduction-types', 'الخصومات والإضافات', M('deduction_types')], ['stages', 'مراحل التصنيع', M('stages')], ['finished-types', 'نوع المنتج التام', M('finished_types')], ['sites', 'المواقع', M('sites')],
     ['suppliers', 'الموردين', M('suppliers')], ['treasuries', 'الخزن والبنوك', M('treasuries')], ['custodians', 'العهد', M('custodians')],
     ['expense-cats', 'المصروفات', M('expense_categories')], ['payment-types', 'أنواع المدفوعات', M('payment_types')], ['receipt-types', 'أنواع المقبوضات', M('receipt_types')], ['employees', 'العاملين', M('employees')]] },
-  { id: 'permissions', ico: '⚿', title: 'الصلاحيات', admin: true, items: [['users', 'المستخدمون والصلاحيات', usersPage], ['jobs', 'الوظائف', jobsPage], ['audit', 'سجل العمليات', auditPage]] }
+  { id: 'permissions', ico: '⚿', title: 'الصلاحيات', admin: true, items: [['users', 'المستخدمون والصلاحيات', usersPage], ['jobs', 'الوظائف', jobsPage], ['impersonate', 'المعاينة', impersonatePage], ['audit', 'سجل العمليات', auditPage]] }
 ];
 // صلاحية الصفحة: 'dashboard.home' للوحة التحكم، 'permissions' للمدير بس، والباقي بمفتاح module.page
 const pageOk = (g, k) => g.id === 'dashboard' ? can('dashboard.home') : (g.id === 'finance' && k === 'vouchers' ? ['custody', 'expenses', 'other'].some((x) => can(`finance.${x}`)) : false) || (g.admin ? META.me.role === 'admin' : can(`${g.id}.${k}`));

@@ -253,14 +253,21 @@ export async function usersPage(root) {
     u ? { label: u.active ? 'تعطيل' : 'تفعيل', close: true, onClick: async () => { await PUT(`/users/${u.id}`, { active: !u.active }); usersPage(root); } } : null].filter(Boolean) });
     if (u?.role === 'admin') pe.el.style.display = pe.bar.style.display = 'none';
   };
+  root.replaceChildren(pageHead('المستخدمون والصلاحيات', h('button.btn.primary', { onclick: () => open(null) }, '＋ مستخدم')),
+    table({ cols: [{ k: 'username', l: 'المستخدم' }, { k: 'name', l: 'الاسم' }, { k: 'employee_id', l: 'الموظف', text: (r) => nameOf('employees', r.employee_id) }, { k: 'jobs', l: 'الوظائف', text: (r) => (r.jobs || []).join(' — ') }, { k: 'role', l: 'الدور', text: (r) => (r.role === 'admin' ? 'مدير' : 'مستخدم') },
+      { k: 'perms', l: 'الصلاحيات', text: (r) => (r.role === 'admin' ? 'الكل' : `${r.perms.length} صلاحية — ${[...new Set(r.perms.map((k) => k.split('.')[0]))].map(modName).join('، ') || 'بدون'}`) }, { k: 'active', l: 'الحالة', render: (r) => (r.active ? badge('نشط', 'ok') : badge('معطّل', 'bad')) }], rows: users, onRow: open }));
+}
+
+// ---------------- معاينة البرنامج بصلاحيات مستخدم تاني (للمدير بس، عشان يتأكد من الصلاحيات) ----------------
+export async function impersonatePage(root) {
+  const users = (await GET('/users')).filter((u) => u.active && u.id !== META.me.id);
   const impersonate = async (u) => {
     if (!(await confirmBox(`هتدخل البرنامج بصلاحيات «${u.name}» عشان تتأكد منها. تقدر ترجع لحسابك في أي وقت من الشريط اللي هيظهر فوق.`, 'معاينة كمستخدم'))) return;
     await POST(`/impersonate/${u.id}`); location.reload();
   };
-  root.replaceChildren(pageHead('المستخدمون والصلاحيات', h('button.btn.primary', { onclick: () => open(null) }, '＋ مستخدم')),
-    table({ cols: [{ k: 'username', l: 'المستخدم' }, { k: 'name', l: 'الاسم' }, { k: 'employee_id', l: 'الموظف', text: (r) => nameOf('employees', r.employee_id) }, { k: 'jobs', l: 'الوظائف', text: (r) => (r.jobs || []).join(' — ') }, { k: 'role', l: 'الدور', text: (r) => (r.role === 'admin' ? 'مدير' : 'مستخدم') },
-      { k: 'perms', l: 'الصلاحيات', text: (r) => (r.role === 'admin' ? 'الكل' : `${r.perms.length} صلاحية — ${[...new Set(r.perms.map((k) => k.split('.')[0]))].map(modName).join('، ') || 'بدون'}`) }, { k: 'active', l: 'الحالة', render: (r) => (r.active ? badge('نشط', 'ok') : badge('معطّل', 'bad')) },
-      { k: '_view', l: '', sortable: false, render: (r) => (r.active && r.id !== META.me.id ? h('button.btn.sm', { onclick: (e) => { e.stopPropagation(); impersonate(r); } }, '👁 معاينة') : null) }], rows: users, onRow: open }));
+  root.replaceChildren(pageHead('المعاينة'), h('div.note', 'شوف البرنامج بالظبط زي ما مستخدم تاني بيشوفه، للتأكد إن صلاحياته مظبوطة — من غير ما تحتاج كلمة مروره. أي معاينة بتتسجل في سجل العمليات.'),
+    table({ cols: [{ k: 'username', l: 'المستخدم' }, { k: 'name', l: 'الاسم' }, { k: 'role', l: 'الدور', text: (r) => (r.role === 'admin' ? 'مدير' : 'مستخدم') },
+      { k: '_go', l: '', sortable: false, render: (r) => h('button.btn.sm.primary', { onclick: () => impersonate(r) }, '👁 دخول بصلاحياته') }], rows: users, search: true, empty: 'لا يوجد مستخدمون آخرون نشطون' }));
 }
 
 // ---------------- وظائف الموديولات (بتظهر في خانات التوقيع بالطباعة) ----------------
