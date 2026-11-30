@@ -164,7 +164,7 @@ export const laborAdvancesPage = docScreen({ perm: 'hr.labor-advances', lockable
   },
 });
 
-export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, beforeTable: () => balHost,
+export const externalAdvancesDocs = docScreen({ perm: 'hr.external-advances', lockable: true, afterTable: () => balHost,
   type: 'external_advance', title: 'سلف خارجية', noun: 'سلفة', newLabel: 'سلفة جديدة',
   note: 'سلفة جديدة لأي موظف أو عامل (يومية أو شهري) من خزينة أو عهدة. السلفة بتتسجل مدينة على الموظف وبتظهر في أرصدة السلف فوق.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true },
