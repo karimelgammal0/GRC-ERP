@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { can, canModule, need } from '../lib/perms.js';
 import { audit } from '../lib/core.js';
 import * as P3 from '../lib/phase3.js';
+import { monthState, approveMonth, reopenMonth } from '../lib/monthclose.js';
 import { costControl, costControlProjects } from '../lib/control.js';
 import { getAlloc, approveAlloc, reopenAlloc } from '../lib/alloc.js';
 import { getConfig, basisCandidates, basisOf, productKinds, kindOf as kindFor, saveConfig, getSheet, savePeriod, approvePeriod, reopenPeriod, history } from '../lib/costing.js';
@@ -39,6 +40,16 @@ export function costsRouter() {
   r.post('/run/reopen', async (req, res) => {
     need(req.user, 'costs.projects-cost.reopen'); const x = await P3.reopenRun(String(req.body.month || ''), Number(req.body.project_id));
     await audit(req.user, 'reopen', 'costing_run', null, { month: x.month, project_id: x.project_id }); res.json(x);
+  });
+  // ---- اعتماد شهر التكاليف: نقطة واحدة ----
+  r.get('/month', async (req, res) => { need(req.user, 'costs.month-close'); res.json(await monthState(String(req.query.month || ''))); });
+  r.post('/month/approve', async (req, res) => {
+    need(req.user, 'costs.month-close.approve'); const x = await approveMonth(String(req.body.month || ''), req.user, { all_recorded: req.body.all_recorded === true });
+    await audit(req.user, 'approve', 'cost_month', null, { month: x.month }); res.json(x);
+  });
+  r.post('/month/reopen', async (req, res) => {
+    need(req.user, 'costs.month-close.reopen'); const x = await reopenMonth(String(req.body.month || ''));
+    await audit(req.user, 'reopen', 'cost_month', null, { month: x.month }); res.json(x);
   });
   // ---- مراقبة التكاليف: عرض ومقارنة فقط (مفيش كتابة) ----
   r.get('/control', async (req, res) => { need(req.user, 'costs.control'); res.json(await costControl({ from: String(req.query.from || ''), to: String(req.query.to || ''), kind: req.query.kind || '' })); });
