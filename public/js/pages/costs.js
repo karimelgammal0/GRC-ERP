@@ -1,5 +1,5 @@
 import { h, GET, PUT, POST, L, META, can, fieldInput, byId, fmt, fq, today, table, filterBar, formGrid, pageHead, card, kpi, badge, modal, toast, guard, confirmBox, nameOf } from '../core.js';
-import { barChart } from '../charts.js';
+import { barChart, lineChart } from '../charts.js';
 
 const curMonth = () => today().slice(0, 7);
 // اسم الصنف كرابط لكارت الصنف
@@ -234,4 +234,55 @@ export async function allocPage(root, params = {}) {
         approved && can('costs.alloc.reopen') ? h('button.btn', { onclick: guard(async () => { if (await confirmBox('إعادة فتح التوزيع بتشيل القيد وتكاليف التوزيع من المراحل. متأكد؟', 'إعادة فتح', true)) { await POST('/costs/alloc/reopen', { month }); await reload(); } }) }, 'إعادة فتح') : null));
   };
   root.replaceChildren(pageHead('توزيع التكاليف غير المباشرة'), fb, host); fb.run();
+}
+
+// ---------- مراقبة التكاليف: عرض ومقارنة فقط (مالهاش أي أثر على التكلفة) ----------
+const LV = { ok: ['سليم', 'ok'], warn: ['راجع الفرد', 'warn'], bad: ['انحراف كبير', 'bad'], na: ['—', ''] };
+const pctTxt = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${fq(v)}%`);
+export async function controlPage(root, params = {}) {
+  const host = h('div'); let data = null, kind = params.kind || '';
+  const fb = filterBar([{ k: 'from', l: 'من شهر', t: 'month', req: 1 }, { k: 'to', l: 'إلى شهر', t: 'month', req: 1 }], async (v) => { data = await GET('/costs/control', { from: v.from, to: v.to }); draw(); },
+    { from: today().slice(0, 4) + '-01', to: curMonth() });
+  const showProjects = guard(async (r) => {
+    const d = await GET('/costs/control/projects', { month: r.month, kind: r.kind });
+    box.replaceChildren(card(`المشروعات — ${r.kind} — ${r.month}`,
+      h('div.note', `الكمية المبررة = المتر التام المسجّل للمشروع مقسوم على الفرد المُدخل (${fq(d.spread)} ${d.rate_unit}). الزيادة = المصروف فعلاً − المبررة: كل ما زادت يبقى المشروع بياخد أساس أكتر من أمتاره، أو في تسجيل إنتاج ناقص.`),
+      table({ name: `مراقبة-مشروعات-${r.kind}-${r.month}`, compact: true, search: false, rows: d.rows, empty: 'لا توجد بيانات للمشروعات في الشهر ده',
+        cols: [{ k: 'project_name', l: 'المشروع', render: (x) => h('b', x.project_name) }, { k: 'pieces', l: 'القطع', num: true, fmt: (n) => (n ? fq(n) : '') }, { k: 'recorded', l: 'المتر المسجّل', num: true, fmt: (n) => (n ? fq(n) : '') },
+          { k: 'qty', l: `المصروف (${d.unit_short})`, num: true, fmt: (n) => fq(n) }, { k: 'expected', l: 'المبررة بالفرد المُدخل', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
+          { k: 'excess', l: 'الزيادة / (النقص)', num: true, fmt: (n) => (n === null ? '—' : fq(n)) }, { k: 'excess_pct', l: '%', num: true, fmt: pctTxt },
+          { k: 'implied', l: `الفرد الفعلي (${d.rate_unit})`, num: true, fmt: (n) => (n === null ? '—' : fq(n)) }] })));
+    box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  });
+  const box = h('div');
+  const draw = () => {
+    const rows = data.rows.filter((r) => !kind || r.kind === kind); const sug = data.suggestions.filter((s) => !kind || s.kind === kind);
+    const tabs = h('div', { style: { display: 'flex', gap: '8px', margin: '4px 0 10px', flexWrap: 'wrap' } }, ['', ...data.kinds].map((k) => h('button.btn.sm' + (k === kind ? '.primary' : ''), { onclick: () => { kind = k; box.replaceChildren(); draw(); } }, k || 'كل الأنواع')));
+    const months = [...new Set(rows.map((r) => r.month))].sort(); const one = kind && rows.filter((r) => r.spread > 0 || r.implied);
+    const tot = rows.filter((r) => r.absorption !== null).reduce((t, r) => t + r.absorption, 0);
+    const cnt = (l) => rows.filter((r) => r.level === l).length;
+    host.replaceChildren(tabs,
+      h('div.note', `شاشة عرض ومقارنة فقط ومالهاش أي أثر على التكلفة. الفرد المفروض = المتر التام المسجّل ÷ كمية الأساس المصروفة (GRP: العكس). الفرق المقبول ±${data.tolerance}%.`),
+      h('div.kpis', kpi('فروق الامتصاص (الفترة)', fmt(tot), tot > 0 ? 'المحسوب أكبر من المسجّل: التكلفة المتبقية بتتحمّل «فروق إنتاج»' : tot < 0 ? 'المسجّل أكبر من المحسوب' : '', Math.abs(tot) > 0.5 ? 'warn' : ''),
+        kpi('شهور سليمة', String(cnt('ok'))), kpi('تحتاج مراجعة', String(cnt('warn')), '', cnt('warn') ? 'warn' : ''), kpi('انحراف كبير', String(cnt('bad')), `أكتر من ${data.warn}%`, cnt('bad') ? 'bad' : ''),
+        kpi('بيانات ناقصة', String(rows.filter((r) => r.problems.length).length), '', rows.some((r) => r.problems.length) ? 'warn' : '')),
+      sug.length ? card('الفرد المقترح لكل نوع (متوسط مرجّح لآخر 3 شهور فيها استهلاك وإنتاج)', table({ name: 'فرد-مقترح', compact: true, search: false, rows: sug,
+        cols: [{ k: 'kind', l: 'النوع', render: (r) => h('b', r.kind) }, { k: 'rate_unit', l: 'الوحدة' }, { k: 'current', l: 'الفرد المُدخل (آخر شهر)', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
+          { k: 'suggested', l: 'المفروض / المقترح', num: true, fmt: (n) => (n === null ? '—' : fq(n)) }, { k: 'diff_pct', l: 'الفرق', num: true, fmt: pctTxt },
+          { k: 'months', l: 'الشهور المحسوبة', render: (r) => r.months.join(' ، '), text: (r) => r.months.join(' ') },
+          { k: 'verdict', l: 'التقييم', render: (r) => { const lv = r.diff_pct === null ? 'na' : Math.abs(r.diff_pct) <= data.tolerance ? 'ok' : Math.abs(r.diff_pct) <= data.warn ? 'warn' : 'bad'; return badge(LV[lv][0], LV[lv][1]); }, text: (r) => (r.diff_pct === null ? '' : Math.abs(r.diff_pct) <= data.tolerance ? 'سليم' : 'راجع') }] })) : null,
+      h('div.chart-grid',
+        kind && months.length ? card(`الفرد المُدخل مقابل الفعلي — ${kind}`, lineChart(months, [{ name: 'المُدخل', values: months.map((m) => rows.find((r) => r.month === m)?.spread || null) }, { name: 'الفعلي (المفروض)', values: months.map((m) => rows.find((r) => r.month === m)?.implied ?? null) }], { fmtV: (v) => fq(v) })) : card('الفرد المُدخل مقابل الفعلي', h('div.note', 'اختر نوع منتج من الأزرار فوق عشان يظهر الرسم (كل نوع له وحدة فرد مختلفة).')),
+        card('فروق الامتصاص بالقيمة (شهر × نوع)', barChart(rows.filter((r) => r.absorption).map((r) => ({ label: `${r.month} ${r.kind}`, value: r.absorption })), { max: 12 }))),
+      one && months.length > 1 ? card(`سعر المتر: المُعتمد مقابل لو الفرد = الفعلي — ${kind}`, lineChart(months, [{ name: 'سعر المتر بالفرد المُدخل', values: months.map((m) => rows.find((r) => r.month === m)?.price ?? null) }, { name: 'سعر المتر بالفرد الفعلي', values: months.map((m) => rows.find((r) => r.month === m)?.price_if_implied ?? null) }])) : null,
+      table({ name: 'مراقبة-التكاليف', rows, compact: true, onRow: (r) => showProjects(r), empty: 'لا توجد بيانات في الفترة دي',
+        cols: [{ k: 'month', l: 'الشهر' }, { k: 'kind', l: 'النوع' }, { k: 'status', l: 'سعر المتر', render: (r) => (r.status === 'approved' ? badge('معتمد', 'ok') : badge(r.status === 'draft' ? 'مسودة' : 'لم يُحفظ', 'warn')), text: (r) => (r.status === 'approved' ? 'معتمد' : 'مسودة') },
+          { k: 'qty', l: 'المصروف (أساس)', num: true, fmt: (n) => fq(n) }, { k: 'spread', l: 'الفرد المُدخل', num: true, fmt: (n) => (n ? fq(n) : '—') }, { k: 'implied', l: 'الفرد المفروض', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
+          { k: 'computed', l: 'المتر المحسوب', num: true, fmt: (n) => fq(n) }, { k: 'recorded', l: 'المتر المسجّل', num: true, fmt: (n) => fq(n) }, { k: 'meters_diff', l: 'فرق المتر', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
+          { k: 'dev_pct', l: 'الانحراف', num: true, fmt: pctTxt }, { k: 'level', l: 'التقييم', render: (r) => badge(LV[r.level][0], LV[r.level][1]), text: (r) => LV[r.level][0] },
+          { k: 'price', l: 'سعر المتر', num: true, fmt: blank }, { k: 'price_if_implied', l: 'سعره بالفرد الفعلي', num: true, fmt: blank }, { k: 'absorption', l: 'فرق الامتصاص', num: true, fmt: blank },
+          { k: 'problems', l: 'ملاحظات', render: (r) => (r.problems.length ? h('span', { style: { color: 'var(--bad)' } }, r.problems.join(' — ')) : ''), text: (r) => r.problems.join(' ') }] }),
+      h('div.hint', 'اضغط على أي صف عشان تشوف المشروعات: مين بياخد أساس أكتر من أمتاره المسجّلة.'), box);
+  };
+  root.replaceChildren(pageHead('مراقبة التكاليف'), fb, host); fb.run();
 }

@@ -46,7 +46,7 @@ console.log('▶ الصلاحيات');
 const hash = (await get('SELECT pass_hash FROM users WHERE username=?', 'admin')).pass_hash;
 const uid = await insertRow('users', { username: 'plain', name: 'عادي', pass_hash: hash, role: 'user', must_change: 0 }, ['username', 'name', 'pass_hash', 'role', 'must_change']);
 r = await call('POST', '/login', { username: 'plain', password: 'admin123' }); const B = r.cookie;
-for (const [m, p, b] of [['GET', '/doc/production_log'], ['GET', '/doc/delivery_note'], ['GET', '/doc/client_certificate'], ['GET', '/costs/runs?month=2026-06'], ['GET', '/p3/availability?project_id=1'], ['GET', '/reports/client-balances'], ['GET', '/reports/profitability'], ['GET', '/reports/quantities?month=2026-06'],
+for (const [m, p, b] of [['GET', '/doc/production_log'], ['GET', '/doc/delivery_note'], ['GET', '/doc/client_certificate'], ['GET', '/costs/runs?month=2026-06'], ['GET', '/costs/control?from=2026-06&to=2026-06'], ['GET', '/costs/control/projects?month=2026-06&kind=GRC'], ['GET', '/p3/availability?project_id=1'], ['GET', '/reports/client-balances'], ['GET', '/reports/profitability'], ['GET', '/reports/quantities?month=2026-06'],
   ['POST', '/doc/production_log', { date: '2026-06-10', project_id: prj, lines: [{ item_id: item, qty: 1 }] }], ['POST', '/costs/run/approve', { month: '2026-06', project_id: prj }]]) {
   r = await call(m, p, b, B); ok(r.status === 403, `${m} ${p} ممنوع بدون صلاحية (${r.status})`);
 }
@@ -60,4 +60,8 @@ r = await call('POST', '/m/project_items', { project_id: prj, name: 'بند جي
 r = await call('PUT', `/m/finished_types/${grg}`, { name: 'GRX2' }, A); ok(r.status === 400, 'مينفعش تغيير اسم نوع مستخدم');
 r = await call('DELETE', `/m/finished_types/${grg}`, null, A); ok(r.status === 200 && r.json.deactivated === true, 'الحذف لنوع مستخدم بيعطّله');
 r = await call('GET', '/costs/sheet?month=2026-06&kind=GRX', null, A); ok(r.status === 400, 'نوع معطّل مرفوض في تكلفة المتر');
+console.log('▶ مراقبة التكاليف');
+r = await call('GET', '/costs/control?from=2026-06&to=2026-06', null, A); ok(r.status === 200 && Array.isArray(r.json.rows) && Array.isArray(r.json.suggestions), 'مراقبة التكاليف للمدير');
+r = await call('GET', '/costs/control?from=2026-06', null, A); ok(r.status === 400, 'فترة ناقصة مرفوضة');
+r = await call('GET', '/costs/control/projects?month=2026-06&kind=GRC', null, A); ok(r.status === 200 && Array.isArray(r.json.rows), 'تفصيل المشروعات');
 console.log(`\nالنتيجة: ${pass} نجح، ${fail} فشل`); server.close(); process.exit(fail ? 1 : 0);
