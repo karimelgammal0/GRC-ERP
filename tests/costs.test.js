@@ -95,9 +95,9 @@ await line({ date: '2026-09-06', source_type: 'issue', cost_type: 'material', st
 await line({ date: '2026-09-07', source_type: 'labor', cost_type: 'labor', stage_id: gfin, qty: 1, amount: 5000 });
 await line({ date: '2026-09-08', source_type: 'labor', cost_type: 'labor', stage_id: pfin, qty: 1, amount: 2000 });
 const g = await computeLive('2026-09', 0, { spread_rate: 2 }, 'GRC'), pp = await computeLive('2026-09', 0, { spread_rate: 2 }, 'GRP');
-near(g.cast.total, 30000, 'صب GRC'); near(pp.cast.total, 15000, 'صب GRP'); near(g.finish.total, 5000, 'تشطيب GRC'); near(pp.finish.total, 2000, 'تشطيب GRP');
+near(g.cast.total, 30000, 'صب GRC'); near(pp.cast.total, 17000, 'GRP مرحلة واحدة «صب وتشطيب» (الفرعيتين القديمتين بتتجمّع)'); near(g.finish.total, 5000, 'تشطيب GRC'); ok(pp.finish === null && pp.stage_ids.finish.length === 0, 'GRP ملوش تشطيب منفصل');
 near(g.inputs.bags, 100 * 50 / 50, 'شكاير GRC'); near(pp.inputs.bags, 25, 'أساس GRP = البوليستر مش الأسمنت'); near(pp.inputs.area, 12.5, 'متر GRP = كمية البوليستر ÷ معدل الفرد (كجم/م²)');
-near(pp.unit_cost.total, (15000 + 2000) / 12.5, 'سعر متر GRP'); ok(pp.inputs.basis.spread_label === 'معدل فرد البوليستر' && pp.inputs.basis.per_unit === 'كجم / م²', 'عناوين GRP');
+near(pp.unit_cost.total, 17000 / 12.5, 'سعر متر GRP'); near(pp.unit_cost.cast, 17000 / 12.5, 'سعر المتر كله على المرحلة الواحدة'); ok(pp.inputs.basis.spread_label === 'معدل فرد البوليستر' && pp.inputs.basis.per_unit === 'كجم / م²', 'عناوين GRP');
 console.log('▶ GRG: الجبس (Gypro) + صنف مضاف يدوياً');
 const gcast3 = await sub('STG-T5', 'صب GRG', st['الصب']), gfin3 = await sub('STG-T6', 'تشطيب GRG', st['التشطيب']);
 await run(`INSERT INTO finished_types(code,name) SELECT 'FGT-09','GRG' WHERE NOT EXISTS (SELECT 1 FROM finished_types WHERE name='GRG')`);
