@@ -16,22 +16,22 @@ const root = document.getElementById('root');
 const M = (n, o) => masterPage(n, o);
 const NAV = [
   { id: 'dashboard', ico: '▦', title: 'لوحة التحكم', direct: true, items: [['home', 'نظرة عامة', dashboardPage]] },
-  { id: 'inventory', ico: '▣', title: 'المخازن', items: [
-    ['issues', 'صرف للإنتاج والتشغيل', inv.issuesPage], ['site-transfers', 'تحويلات المواقع', inv.siteTransfersPage], ['returns', 'مرتجع للمخزن', inv.returnsPage], ['adjustments', 'جرد وتسويات', inv.adjustmentsPage],
-    ['balances', 'أرصدة المخزون', inv.balancesPage], ['stock-card', 'كارت الصنف', inv.stockCardPage], ['moves', 'حركة المخزون', inv.movesPage]] },
   { id: 'purchases', ico: '⛟', title: 'المشتريات', items: [
     ['requests', 'طلبات الشراء', pur.requestsPage], ['orders', 'أوامر التوريد', pur.ordersPage], ['receipts', 'إذن استلام مواد', pur.receiptsPage], ['invoices', 'فواتير الشراء', pur.invoicesPage],
     ['returns', 'مرتجعات الشراء', pur.preturnsPage], ['supplier-statement', 'كشف حساب مورد', pur.supplierStatementPage], ['supplier-balances', 'أرصدة الموردين', pur.supplierBalancesPage]] },
-  { id: 'hr', ico: '☺', title: 'الموارد البشرية', items: [['labor-advances', 'سلف عمال يومية', hr.laborAdvancesPage], ['external-advances', 'سلف خارجية', hr.externalAdvancesPage], ['labor', 'يوميات العمالة', hr.laborSheetsPage], ['payroll', 'الرواتب الشهرية', hr.payrollPage]] },
+  { id: 'inventory', ico: '▣', title: 'المخازن', items: [
+    ['issues', 'صرف للإنتاج والتشغيل', inv.issuesPage], ['site-transfers', 'تحويلات المواقع', inv.siteTransfersPage], ['returns', 'مرتجع للمخزن', inv.returnsPage], ['adjustments', 'جرد وتسويات', inv.adjustmentsPage],
+    ['balances', 'أرصدة المخزون', inv.balancesPage], ['stock-card', 'كارت الصنف', inv.stockCardPage], ['moves', 'حركة المخزون', inv.movesPage]] },
+  { id: 'hr', ico: '☺', title: 'الأجور والمرتبات', items: [['labor-advances', 'سلف عمال يومية', hr.laborAdvancesPage], ['external-advances', 'سلف خارجية', hr.externalAdvancesPage], ['labor', 'يوميات العمالة', hr.laborSheetsPage], ['payroll', 'الرواتب الشهرية', hr.payrollPage]] },
   { id: 'finance', ico: '$', title: 'الإدارة المالية', items: [
     ['treasuries', 'أرصدة الخزن والعهد', fin.treasuriesPage], ['vouchers', 'سندات القبض والصرف', fin.vouchersPage], ['custody', 'سندات العهد والتحويلات', fin.custodyVouchersPage, true], ['expenses', 'سندات المدفوعات', fin.expensesVoucherPage, true],
     ['other', 'سندات المقبوضات', fin.otherVouchersPage, true], ['wages', 'صرف الأجور', fin.wagePaymentsPage],
     ['custody-statement', 'كشف حساب عهد', fin.custodyStatementPage], ['treasury-statement', 'كشف خزينة', fin.treasuryStatementPage, true]] },
-  { id: 'accounts', ico: '≡', title: 'الحسابات', items: [['chart', 'دليل الحسابات', acc.chartPage], ['periods', 'الفترات المالية', acc.periodsPage], ['journals', 'قيود اليومية', acc.journalsPage], ['templates', 'نماذج القيود', acc.templatesPage], ['account-links', 'ربط الحسابات', acc.accountLinksPage], ['sequences', 'ترقيم المستندات', sequencesPage]] },
+  { id: 'costs', ico: '∑', title: 'التكاليف', items: [['month-close', 'اعتماد الشهر', cst.monthClosePage], ['alloc', 'توزيع غير المباشر', cst.allocPage], ['unit-cost', 'تكلفة المتر', cst.unitCostPage], ['history', 'سجل أسعار المتر', cst.historyPage], ['control', 'مراقبة التكاليف', cst.controlPage], ['projects-cost', 'تكاليف مشروعات', cst.projectsCostPage], ['config', 'ربط المراحل والمواد', cst.configPage]] },
   { id: 'production', ico: '▤', title: 'الإنتاج التام', items: [['log', 'سجل الإنتاج التام', sal.productionLogPage], ['quantities', 'كميات الإنتاج التام', rep.productionQtyPage], ['fg-stock', 'مخزن المنتجات التامة', sal.fgStockPage]] },
   { id: 'sales', ico: '⇄', title: 'المبيعات والمستخلصات', items: [['deliveries', 'إذونات التسليم', sal.deliveriesPage], ['certificates', 'مستخلصات العملاء', sal.certificatesPage],
     ['client-balances', 'أرصدة العملاء وأعمار الديون', rep.clientBalancesPage], ['client-statement', 'كشف حساب عميل', rep.clientStatementPage], ['profitability', 'ربحية المشروعات', rep.profitabilityPage]] },
-  { id: 'costs', ico: '∑', title: 'تكاليف', items: [['month-close', 'اعتماد الشهر', cst.monthClosePage], ['alloc', 'توزيع غير المباشر', cst.allocPage], ['unit-cost', 'تكلفة المتر', cst.unitCostPage], ['history', 'سجل أسعار المتر', cst.historyPage], ['control', 'مراقبة التكاليف', cst.controlPage], ['projects-cost', 'تكاليف مشروعات', cst.projectsCostPage], ['config', 'ربط المراحل والمواد', cst.configPage]] },
+  { id: 'accounts', ico: '≡', title: 'الحسابات', items: [['chart', 'دليل الحسابات', acc.chartPage], ['periods', 'الفترات المالية', acc.periodsPage], ['journals', 'قيود اليومية', acc.journalsPage], ['templates', 'نماذج القيود', acc.templatesPage], ['account-links', 'ربط الحسابات', acc.accountLinksPage], ['sequences', 'ترقيم المستندات', sequencesPage]] },
   { id: 'reports', ico: '◔', title: 'التقارير', direct: true, items: [
     ['hub', 'كل التقارير', rep.hub], ['project-stage', 'تكلفة المشاريع × المراحل', rep.projectStagePage], ['stage-project', 'تكلفة المراحل × المشاريع', rep.stageProjectPage], ['project-analysis', 'تحليل مشروع (بنود)', rep.projectAnalysisPage],
     ['material-usage', 'استهلاك الأصناف', rep.materialUsagePage], ['factory-cost', 'تكاليف المصنع', rep.factoryCostPage], ['cost-detail', 'تفاصيل التكاليف', rep.costDetailPage], ['expenses', 'المصروفات', rep.expensesReport], ['labor', 'العمالة', rep.laborReport],

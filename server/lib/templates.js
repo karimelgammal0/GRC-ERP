@@ -1,7 +1,7 @@
 // نماذج القيود: القيود اللي البرنامج بيولّدها فعلاً، مكتوبة كنماذج. كل خط: الجانب + الحساب (دور يحدده البرنامج أو حساب ثابت من الدليل)
 import { all, get, run, val, insertRow } from '../db.js';
 
-export const MODULES = { inventory: 'مخزن الأصناف', purchases: 'المشتريات', hr: 'الموارد البشرية', finance: 'المالية', accounts: 'الحسابات', manufacturing: 'التصنيع' };
+export const MODULES = { inventory: 'مخزن الأصناف', purchases: 'المشتريات', hr: 'الأجور والمرتبات', finance: 'المالية', accounts: 'الحسابات', manufacturing: 'التصنيع' };
 
 // أدوار الحسابات الديناميكية (بتتحدد من المستند نفسه)
 export const DYNAMIC_ROLES = {

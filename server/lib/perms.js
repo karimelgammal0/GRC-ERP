@@ -13,23 +13,23 @@ const P = (id, title, actions = []) => ({ id, title, actions });
 
 export const CATALOG = [
   { id: 'dashboard', title: 'لوحة التحكم', pages: [P('home', 'نظرة عامة')] },
-  { id: 'inventory', title: 'المخازن', pages: [
-    P('issues', 'صرف للإنتاج والتشغيل', [...DOC, ['add_item', 'إضافة بند مشروع من الشاشة'], ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('site-transfers', 'تحويلات المواقع', [...DOC, ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('returns', 'مرتجع للمخزن', DOC), P('adjustments', 'جرد وتسويات', DOC),
-    P('balances', 'أرصدة المخزون'), P('stock-card', 'كارت الصنف'), P('moves', 'حركة المخزون')] },
   { id: 'purchases', title: 'المشتريات', pages: [
     P('requests', 'طلبات الشراء', [...DOC, ['close', 'إغلاق']]), P('orders', 'أوامر التوريد', [...DOC, ['close', 'إغلاق الأمر']]), P('receipts', 'إذن استلام مواد', DOC), P('invoices', 'فواتير الشراء', DOC),
     P('returns', 'مرتجعات الشراء', DOC), P('supplier-statement', 'كشف حساب مورد'), P('supplier-balances', 'أرصدة الموردين')] },
-  { id: 'hr', title: 'الموارد البشرية', pages: [P('labor', 'يوميات العمالة', [...DOC, ['reopen', 'إعادة فتح كشف معتمد للتعديل']]), P('labor-advances', 'سلف عمال يومية', [...DOC, ['reopen', 'إعادة فتح كشف سلف معتمد للتعديل']]), P('external-advances', 'سلف خارجية', [...DOC, ['reopen', 'إعادة فتح سلفة معتمدة للتعديل']]), P('payroll', 'الرواتب الشهرية', [...DOC, ['reopen', 'إعادة فتح كشف رواتب معتمد للتعديل']])] },
+  { id: 'inventory', title: 'المخازن', pages: [
+    P('issues', 'صرف للإنتاج والتشغيل', [...DOC, ['add_item', 'إضافة بند مشروع من الشاشة'], ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('site-transfers', 'تحويلات المواقع', [...DOC, ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('returns', 'مرتجع للمخزن', DOC), P('adjustments', 'جرد وتسويات', DOC),
+    P('balances', 'أرصدة المخزون'), P('stock-card', 'كارت الصنف'), P('moves', 'حركة المخزون')] },
+  { id: 'hr', title: 'الأجور والمرتبات', pages: [P('labor', 'يوميات العمالة', [...DOC, ['reopen', 'إعادة فتح كشف معتمد للتعديل']]), P('labor-advances', 'سلف عمال يومية', [...DOC, ['reopen', 'إعادة فتح كشف سلف معتمد للتعديل']]), P('external-advances', 'سلف خارجية', [...DOC, ['reopen', 'إعادة فتح سلفة معتمدة للتعديل']]), P('payroll', 'الرواتب الشهرية', [...DOC, ['reopen', 'إعادة فتح كشف رواتب معتمد للتعديل']])] },
   { id: 'finance', title: 'الإدارة المالية', pages: [
     P('treasuries', 'أرصدة الخزن والعهد'), P('custody', 'سندات العهد والتحويلات', DOC), P('expenses', 'سندات المدفوعات (مصروفات وسداد موردين)', DOC), P('other', 'سندات المقبوضات', DOC),
     P('wages', 'صرف الأجور', DOC), P('custody-statement', 'كشف حساب عهد'), P('treasury-statement', 'كشف حساب خزينة (من أرصدة الخزن)')] },
+  { id: 'costs', title: 'التكاليف', pages: [
+    P('unit-cost', 'تكلفة المتر', [['save', 'حفظ المدخلات'], ['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('month-close', 'اعتماد شهر التكاليف', [['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('alloc', 'توزيع التكاليف غير المباشرة', [['approve', 'اعتماد التوزيع'], ['reopen', 'إعادة فتح توزيع معتمد']]), P('history', 'سجل أسعار المتر'), P('control', 'مراقبة التكاليف (عرض ومقارنة فقط)'), P('projects-cost', 'تكاليف مشروعات (تكلفة المنتج التام)', [['save', 'حفظ المرحّل'], ['approve', 'اعتماد تكلفة المنتج التام'], ['reopen', 'إعادة فتح تشغيل معتمد']]), P('config', 'ربط المراحل والمواد', [['edit', 'تعديل']])] },
+  { id: 'production', title: 'الإنتاج التام', pages: [P('log', 'سجل الإنتاج التام', [...DOC, ['approve', 'اعتماد سجل إنتاج (مسودة ← معتمد)']]), P('quantities', 'كميات الإنتاج التام'), P('fg-stock', 'مخزن المنتجات التامة')] },
+  { id: 'sales', title: 'المبيعات والمستخلصات', pages: [P('deliveries', 'إذونات تسليم للعملاء', DOC), P('certificates', 'مستخلصات العملاء', DOC), P('client-balances', 'أرصدة العملاء وأعمار الديون'), P('client-statement', 'كشف حساب عميل'), P('profitability', 'ربحية المشروعات')] },
   { id: 'accounts', title: 'الحسابات', pages: [
     P('chart', 'دليل الحسابات', [...CRUD, ['import', 'استيراد CSV']]), P('periods', 'الفترات المالية', [['generate', 'إنشاء فترات سنة'], ['toggle', 'قفل / فتح فترة']]),
     P('journals', 'قيود اليومية', CRUD), P('templates', 'نماذج القيود', CRUD), P('account-links', 'ربط الحسابات', [['edit', 'تعديل الربط']]), P('sequences', 'ترقيم المستندات', [['edit', 'تعديل']])] },
-  { id: 'production', title: 'الإنتاج التام', pages: [P('log', 'سجل الإنتاج التام', [...DOC, ['approve', 'اعتماد سجل إنتاج (مسودة ← معتمد)']]), P('quantities', 'كميات الإنتاج التام'), P('fg-stock', 'مخزن المنتجات التامة')] },
-  { id: 'sales', title: 'المبيعات والمستخلصات', pages: [P('deliveries', 'إذونات تسليم للعملاء', DOC), P('certificates', 'مستخلصات العملاء', DOC), P('client-balances', 'أرصدة العملاء وأعمار الديون'), P('client-statement', 'كشف حساب عميل'), P('profitability', 'ربحية المشروعات')] },
-  { id: 'costs', title: 'تكاليف', pages: [
-    P('unit-cost', 'تكلفة المتر', [['save', 'حفظ المدخلات'], ['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('month-close', 'اعتماد شهر التكاليف', [['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('alloc', 'توزيع التكاليف غير المباشرة', [['approve', 'اعتماد التوزيع'], ['reopen', 'إعادة فتح توزيع معتمد']]), P('history', 'سجل أسعار المتر'), P('control', 'مراقبة التكاليف (عرض ومقارنة فقط)'), P('projects-cost', 'تكاليف مشروعات (تكلفة المنتج التام)', [['save', 'حفظ المرحّل'], ['approve', 'اعتماد تكلفة المنتج التام'], ['reopen', 'إعادة فتح تشغيل معتمد']]), P('config', 'ربط المراحل والمواد', [['edit', 'تعديل']])] },
   { id: 'reports', title: 'التقارير', pages: [
     P('hub', 'كل التقارير'), P('project-stage', 'تكلفة المشاريع × المراحل'), P('stage-project', 'تكلفة المراحل × المشاريع'), P('project-analysis', 'تحليل مشروع (بنود)'), P('material-usage', 'استهلاك الأصناف'),
     P('factory-cost', 'تكاليف المصنع (مباشرة/غير مباشرة/إدارية)'), P('cost-detail', 'تفاصيل التكاليف'), P('expenses', 'المصروفات'), P('labor', 'العمالة'), P('trial-balance', 'ميزان المراجعة'), P('ledger', 'كشف حساب أستاذ'), P('income', 'قائمة الدخل')] },
@@ -62,7 +62,7 @@ export function userPerms(u) {
 /** مفتاح واحد أو مصفوفة (أي واحد منها يكفي) */
 export const can = (u, key) => { if (u?.role === 'admin') return true; const s = userPerms(u); return (Array.isArray(key) ? key : [key]).some((k) => s.has(k)); };
 export const canModule = (u, mod) => u?.role === 'admin' || [...userPerms(u)].some((k) => k.startsWith(mod + '.'));
-/** المرتبات والأجور اليومية: لا تُعرض إلا لمن عنده صلاحية على الموارد البشرية أو كود العاملين */
+/** المرتبات والأجور اليومية: لا تُعرض إلا لمن عنده صلاحية على الأجور والمرتبات أو كود العاملين */
 export const canSeeSalaries = (u) => can(u, ['hr.labor', 'hr.payroll', 'hr.external-advances', 'hr.employees', 'settings.employees']);
 export const maskEmployees = (rows, u) => (canSeeSalaries(u) ? rows : rows.map((r) => ({ ...r, daily_rate: 0, monthly_salary: 0, ext_installment: 0, opening_advance: 0 })));
 export const need = (u, key, msg = 'ليس لديك صلاحية لهذا الإجراء') => { if (!can(u, key)) throw new AppError(msg, 403); };
