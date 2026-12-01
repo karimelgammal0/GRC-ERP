@@ -110,7 +110,7 @@ const certNums = (ctx) => {
 const adjEditor = (ctx) => {
   const readonly = ctx.doc?.status === 'void'; const cur = ctx.header.adjustments ||= [];
   const types = (L.deduction_types || []).filter((t) => t.active !== 0);
-  if (!types.length) return h('div.note', 'مفيش خصومات أو إضافات متكوّدة — كوّدها من الإعدادات ← الخصومات والإضافات.');
+  if (!types.length) return h('div.note.keep', 'مفيش خصومات أو إضافات متكوّدة — كوّدها من الإعدادات ← الخصومات والإضافات.');
   const n = certNums(ctx); const gross = n.gross;
   return h('table.lines', h('thead', h('tr', ['', 'البند', 'النوع', 'الطريقة', 'القيمة', 'المبلغ'].map((t) => h('th', t)))),
     h('tbody', types.map((t) => {

@@ -246,7 +246,7 @@ export async function usersPage(root) {
       { k: 'role', l: 'الدور', t: 'select', options: [['user', 'مستخدم (حسب الصلاحيات)'], ['admin', 'مدير (كل الصلاحيات)']], onChange: (v) => { pe.el.style.display = pe.bar.style.display = v === 'admin' ? 'none' : ''; } }], u || {}, 2);
     const pe = permEditor(u?.perms);
     modal({ title: u ? `تعديل ${u.name}` : 'مستخدم جديد', wide: true, body: h('div', fg.el, h('h4', { style: { margin: '14px 0 4px' } }, 'الصلاحيات (صفحة ← زرار)'),
-      u?.legacy && u.role !== 'admin' ? h('div.note', 'المستخدم ده على النظام القديم (موديولات)، وصلاحياته الحالية اتحوّلت تلقائياً للقائمة دي. اضغط حفظ لتثبيتها وتعديلها.') : null,
+      u?.legacy && u.role !== 'admin' ? h('div.note.keep', 'المستخدم ده على النظام القديم (موديولات)، وصلاحياته الحالية اتحوّلت تلقائياً للقائمة دي. اضغط حفظ لتثبيتها وتعديلها.') : null,
       h('div.note', 'تفعيل الصفحة = يشوفها. كل زرار (إنشاء / تعديل / إلغاء / حذف …) له صلاحية منفصلة. المدير ليه كل الصلاحيات دايماً.'), pe.bar, pe.el), buttons: [{ label: 'حفظ', cls: 'primary', onClick: async () => {
       const v = fg.values(); v.perms = pe.get(); if (!v.password) delete v.password;
       if (u) await PUT(`/users/${u.id}`, v); else await POST('/users', v); await loadMeta(); toast('تم'); usersPage(root); } },

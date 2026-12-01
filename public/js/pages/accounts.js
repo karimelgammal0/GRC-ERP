@@ -68,7 +68,7 @@ export async function journalsPage(root) {
       h('td', fieldInput({ t: 'text', onChange: (v) => { l.description = v; } }, l.description)), h('td', h('button.del', { onclick: () => { st.lines.splice(i, 1); rows(); draw(); } }, '×'))))),
     ), h('div.actions', h('button.btn.sm', { onclick: () => { st.lines.push({}); rows(); } }, '＋ سطر')));
     const hf = formGrid([{ k: 'date', l: 'التاريخ', t: 'date', req: 1 }, { k: 'description', l: 'البيان', t: 'text' }], st, 2);
-    const tplBar = h('div.note', 'تحميل من نموذج: ');
+    const tplBar = h('div.note.keep', 'تحميل من نموذج: ');
     if (!e) GET('/acc/templates').then((tp) => {
       const usable = tp.items.filter((t) => t.active !== 0);
       const sel = h('select', { onchange: () => {
