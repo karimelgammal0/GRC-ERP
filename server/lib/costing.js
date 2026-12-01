@@ -4,11 +4,11 @@
 //   المتر المنتج = عدد شكاير الأسمنت (معياري 50 كجم) المصروفة للصب × معدل فرد الشيكارة (يدوي ومتغير شهرياً)
 //   مرحلة القوالب بتتحمّل على المشروع مباشرة ومش بتدخل في سعر المتر
 // ============================================================
-import { all, get, run, val, AppError, r2, r4, num } from '../db.js';
+import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
 import { getSetting, setSetting } from './core.js';
 
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const CFG_KEYS = { cast: 'cost_stage_cast', finish: 'cost_stage_finish', mold: 'cost_stage_mold', cement: 'cost_cement_materials', kg: 'cost_cement_kg', basis: 'cost_basis', grg: 'cost_stage_grg', adds: 'cost_grg_additives', adds_grp: 'cost_grp_additives' };
+const CFG_KEYS = { cast: 'cost_stage_cast', finish: 'cost_stage_finish', mold: 'cost_stage_mold', cement: 'cost_cement_materials', kg: 'cost_cement_kg', basis: 'cost_basis', grg: 'cost_stage_grg', gel: 'cost_stage_gelcoat', adds: 'cost_grg_additives', adds_grp: 'cost_grp_additives' };
 export const STD_BAG_KG = 50;   // الوحدة المعيارية: شيكارة 50 كجم
 const json = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
 /** وزن وحدة الصنف بالكيلو: المحدد في الإعدادات، وإلا من الاسم (مثال «*30ك»)، وإلا 50 */
@@ -27,6 +27,26 @@ async function grgStagePick() {
   const sv = rows.find((x) => x.id === saved); if (sv && !bad(sv)) return saved;
   return rows.find((x) => /grg/i.test(x.name) && /صب/.test(`${x.name} ${x.pname || ''}`) && !bad(x))?.id ?? null;
 }
+const GEL_RE = /جيلي|جل\s*كوت|gel\s*coat|gelcoat/i;
+/** مرحلة جيلي كوت: المحفوظة في الإعدادات، وإلا بالاسم (جيلي كوت، ويفضّل اللي فيها GRP) */
+async function gelStagePick() {
+  const rows = await all('SELECT s.id, s.name, p.name pname FROM stages s LEFT JOIN stages p ON p.id=s.parent_id WHERE s.active=1 ORDER BY s.seq, s.id');
+  const saved = Number(await getSetting(CFG_KEYS.gel)); if (saved && rows.some((x) => x.id === saved)) return saved;
+  const hits = rows.filter((x) => GEL_RE.test(x.name));
+  return (hits.find((x) => /grp/i.test(`${x.name} ${x.pname || ''}`)) || hits[0])?.id ?? null;
+}
+/** مرحلة جيلي كوت + فروعها */
+export async function gelStageIds(cfg) {
+  if (!cfg.gel_stage_id) return [];
+  const kids = await all('SELECT id FROM stages WHERE parent_id=? AND active=1', cfg.gel_stage_id);
+  return [cfg.gel_stage_id, ...kids.map((k) => k.id)];
+}
+/** مراحل القوالب + فروعها */
+async function moldStageIds(cfg) {
+  if (!cfg.mold_stage_id) return [];
+  const kids = await all('SELECT id FROM stages WHERE parent_id=? AND active=1', cfg.mold_stage_id);
+  return [cfg.mold_stage_id, ...kids.map((k) => k.id)];
+}
 /** ربط المراحل والمواد: من الإعدادات، وإلا بالاسم (صب / تشطيب / قوالب) */
 export async function getConfig() {
   const stages = await all('SELECT id, name FROM stages WHERE active=1 AND parent_id IS NULL ORDER BY seq');
@@ -36,6 +56,7 @@ export async function getConfig() {
     cast_stage_id: await pick('cast', byName(/صب/)), finish_stage_id: await pick('finish', byName(/تشطيب/)), mold_stage_id: await pick('mold', byName(/قوالب|قالب/)),
     cement_material_ids: json(await getSetting(CFG_KEYS.cement), []).map(Number), cement_kg: json(await getSetting(CFG_KEYS.kg), {}),
     basis: json(await getSetting(CFG_KEYS.basis), {}),   // أصناف أساس المتر المنتج لغير GRC: { GRP: { ids, factor }, GRG: {...} }
+    gel_stage_id: await gelStagePick(),   // مرحلة جيلي كوت GRP: بتخدم القوالب وصب/تشطيب GRP وبتتصفّر وتتوزع عند اعتماد الشهر بنسبة البوليستر
     grg_stage_id: await grgStagePick(),   // مرحلة صب GRG (المرحلة الوحيدة للنوع) — مش ممكن تكون مرحلة قوالب
     grg_additives: json(await getSetting(CFG_KEYS.adds), []).map((a) => ({ material_id: Number(a.material_id), ratio: Number(a.ratio) })).filter((a) => a.material_id && a.ratio > 0),   // مواد مضافة لخلطة GRG: كمية لكل شيكارة جبس معيارية
     grp_additives: json(await getSetting(CFG_KEYS.adds_grp), []).map((a) => ({ material_id: Number(a.material_id), ratio: Number(a.ratio) })).filter((a) => a.material_id && a.ratio > 0),   // مواد مضافة لخلطة GRP: كمية لكل كجم بوليستر
@@ -166,14 +187,17 @@ async function stageBlock(stageId, ids, month, projectId) {
   const pw = projectId ? ' AND c.project_id=?' : ''; const pp = projectId ? [projectId] : [];
   const rows = await all(`SELECT c.cost_type, c.source_type, c.material_id, m.name mname, u.name unit, SUM(c.qty) qty, SUM(c.amount) amt
     FROM cost_lines c LEFT JOIN materials m ON m.id=c.material_id LEFT JOIN units u ON u.id=m.unit_id
-    WHERE substr(c.date,1,7)=? AND c.stage_id IN (${inS}) AND c.cost_class<>'transfer'${pw}
+    WHERE substr(c.date,1,7)=? AND c.stage_id IN (${inS}) AND c.cost_class<>'transfer' AND c.source_type<>'gelcoat_alloc'${pw}
     GROUP BY c.cost_type, c.source_type, c.material_id, m.name, u.name`, month, ...ids, ...pp);
+  // تكلفة منقولة من/إلى المرحلة (جيلي كوت): موجب = نصيب مستلَم، سالب = متحوّل خارج المرحلة
+  const tr = await get(`SELECT COALESCE(SUM(c.amount),0) amt FROM cost_lines c WHERE substr(c.date,1,7)=? AND c.stage_id IN (${inS}) AND c.source_type='gelcoat_alloc'${pw}`, month, ...ids, ...pp);
   const mats = rows.filter((r) => r.cost_type === 'material').map((r) => ({ material_id: r.material_id, name: r.mname || 'غير محدد', unit: r.unit || '', qty: r4(r.qty), amount: r2(r.amt) })).sort((a, b) => b.amount - a.amount);
   const sum = (f) => r2(rows.filter(f).reduce((s, r) => s + num(r.amt), 0));
   const b = { stage_id: stageId, name: await val('SELECT name FROM stages WHERE id=?', stageId), materials: mats,
     mat_total: sum((r) => r.cost_type === 'material'), labor_daily: sum((r) => r.cost_type === 'labor' && r.source_type !== 'payroll'),
     labor_monthly: sum((r) => r.cost_type === 'labor' && r.source_type === 'payroll'), expense: sum((r) => r.cost_type === 'expense') };
-  b.total = r2(b.mat_total + b.labor_daily + b.labor_monthly + b.expense);
+  b.transferred = r2(num(tr?.amt));
+  b.total = r2(b.mat_total + b.labor_daily + b.labor_monthly + b.expense + b.transferred);
   return b;
 }
 
@@ -203,6 +227,61 @@ async function moldBlock(stageId, month, projectId) {
   return { stage_id: stageId, name: await val('SELECT name FROM stages WHERE id=?', stageId), by_project, total: projectId ? r2(by_project.reduce((t, r) => t + r.total, 0)) : total, allocated_unassigned: !!(un && base.length && baseSum > 0) };
 }
 
+/** كمية البوليستر (وحدة معيارية) المصروفة لمراحل في الشهر، مجمّعة بالمشروع (0 = من غير مشروع) */
+async function polyByProject(cfg, kind, ids, month) {
+  if (!ids.length) return [];
+  const bc = basisCfg(cfg, kind); const bs = basisOf(kind); const pc = patCond(kind);
+  let cond, cp;
+  if (bc.ids.length) { cond = `m.id IN (${bc.ids.map(() => '?').join(',')})`; cp = bc.ids; } else if (pc.sql) { cond = pc.sql; cp = pc.params; } else return [];
+  const rows = await all(`SELECT m.id, m.name, COALESCE(c.project_id,0) pid, SUM(c.qty) qty FROM cost_lines c JOIN materials m ON m.id=c.material_id
+    WHERE substr(c.date,1,7)=? AND c.stage_id IN (${ids.map(() => '?').join(',')}) AND c.cost_type='material' AND c.cost_class<>'transfer' AND c.source_type<>'gelcoat_alloc' AND ${cond}
+    GROUP BY m.id, m.name, COALESCE(c.project_id,0)`, month, ...ids, ...cp);
+  const by = new Map();
+  for (const r of rows) by.set(r.pid, (by.get(r.pid) || 0) + num(r.qty) * perUnitOf(kind, r, bc.factor) / bs.std);
+  return [...by.entries()].map(([pid, q]) => ({ project_id: pid, qty: r4(q) })).filter((x) => x.qty > 0);
+}
+
+const monthEnd = (month) => { const [y, m] = month.split('-').map(Number); return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+
+/** خطة توزيع تكلفة جيلي كوت (GRP) على القوالب (بالمشروع) وصب/تشطيب GRP بنسبة البوليستر المصروف لكل مرحلة.
+ *  بترجّع: تكلفة جيلي كوت الأصلية، الأسطر اللي هتتصفّر (سالب)، وأسطر الأنصبة (موجب). مفيش أي قيود محاسبية — نقل تكلفة بين المراحل بس. */
+export async function gelPlan(cfg, kind, month, castIds, finishIds) {
+  const gel = await gelStageIds(cfg);
+  if (!gel.length || String(kind).toUpperCase() !== 'GRP') return null;
+  const inG = gel.map(() => '?').join(',');
+  const raw = await all(`SELECT cost_type, stage_id, COALESCE(project_id,0) pid, SUM(amount) amt FROM cost_lines WHERE substr(date,1,7)=? AND stage_id IN (${inG}) AND cost_class<>'transfer' AND source_type<>'gelcoat_alloc'
+    GROUP BY cost_type, stage_id, COALESCE(project_id,0) HAVING ABS(SUM(amount))>0.004`, month, ...gel);
+  const byType = { material: 0, labor: 0, expense: 0 }; for (const r of raw) byType[r.cost_type] = r2(byType[r.cost_type] + num(r.amt));
+  const total = r2(byType.material + byType.labor + byType.expense);
+  const applied = !!(await get(`SELECT 1 x FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? LIMIT 1`, month));
+  const moldPoly = await polyByProject(cfg, kind, await moldStageIds(cfg), month);
+  const castFin = (await polyByProject(cfg, kind, [...castIds, ...finishIds].filter((id) => !gel.includes(id)), month)).reduce((t, x) => t + x.qty, 0);
+  const targets = [...moldPoly.map((x) => ({ kind: 'mold', project_id: x.project_id, qty: x.qty })), ...(castFin > 0 ? [{ kind: 'cast', project_id: 0, qty: r4(castFin) }] : [])];
+  const sumQ = targets.reduce((t, x) => t + x.qty, 0);
+  const left = { ...byType };
+  targets.forEach((t, i) => {
+    t.pct = sumQ > 0 ? r4(t.qty / sumQ * 100) : 0; t.amounts = {};
+    for (const ty of ['material', 'labor', 'expense']) { const v = i === targets.length - 1 ? left[ty] : r2(byType[ty] * t.qty / sumQ); t.amounts[ty] = v; left[ty] = r2(left[ty] - v); }
+    t.amount = r2(t.amounts.material + t.amounts.labor + t.amounts.expense);
+  });
+  return { stage_id: cfg.gel_stage_id, name: await val('SELECT name FROM stages WHERE id=?', cfg.gel_stage_id), stage_ids: gel, raw, by_type: byType, total, applied, poly_total: r4(sumQ), targets };
+}
+
+/** تنفيذ النقل (عند اعتماد الشهر): تصفير تكلفة جيلي كوت وإضافة الأنصبة للمراحل المستلمة — أسطر تكلفة فقط */
+async function applyGelTransfer(plan, cfg, castIds, month) {
+  await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);
+  if (!plan || !(Math.abs(plan.total) > 0.004)) return;
+  if (!plan.targets.length) throw new AppError(`لا توجد كميات بوليستر مصروفة للقوالب أو لصب/تشطيب GRP في ${month} — مفيش أساس لتوزيع تكلفة «${plan.name}»`);
+  const date = monthEnd(month); const desc = `نقل تكلفة ${plan.name} — توزيع بنسبة البوليستر`;
+  const COLS = ['date', 'source_type', 'source_id', 'cost_type', 'cost_class', 'project_id', 'stage_id', 'qty', 'amount', 'description'];
+  const ins = async (o) => await insertRow('cost_lines', { date, source_type: 'gelcoat_alloc', source_id: 0, cost_class: 'direct', qty: 0, description: desc, ...o }, COLS);
+  for (const r of plan.raw) await ins({ cost_type: r.cost_type, project_id: r.pid || null, stage_id: r.stage_id, amount: -r2(num(r.amt)) });
+  for (const t of plan.targets) for (const ty of ['material', 'labor', 'expense']) {
+    if (Math.abs(t.amounts[ty]) < 0.005) continue;
+    await ins({ cost_type: ty, project_id: t.project_id || null, stage_id: t.kind === 'mold' ? cfg.mold_stage_id : castIds[0], amount: t.amounts[ty] });
+  }
+}
+
 /** كمية أساس المتر (أسمنت/بوليستر/جبس حسب النوع) المصروفة للصب في الشهر محوّلة للوحدة المعيارية (أسمنت: شيكارة 50 كجم) */
 export async function systemBags(cfg, kind, castIds, month, projectId) {
   if (!castIds.length) return { lines: [], bags: 0 };
@@ -226,7 +305,8 @@ export async function computeLive(month, projectId = 0, inputs = null, kind = ''
   const cfg = await getConfig(); const saved = await getPeriod(month, 0, kind);   // معدل الفرد والإعدادات شهرية واحدة لكل المشروعات
   const spread = num(inputs?.spread_rate ?? saved?.spread_rate);
   const grg = isGRG(kind);   // GRG: مرحلة واحدة فقط (صب GRG) بدون تشطيب
-  const castIds = grg ? await grgStageIds(cfg) : await kindStageIds(cfg.cast_stage_id, kind), finishIds = grg ? [] : await kindStageIds(cfg.finish_stage_id, kind);
+  const gelIds = await gelStageIds(cfg); const notGel = (a) => a.filter((id) => !gelIds.includes(id));   // مرحلة جيلي كوت مش جزء من الصب/التشطيب حتى لو اسمها فيه GRP
+  const castIds = notGel(grg ? await grgStageIds(cfg) : await kindStageIds(cfg.cast_stage_id, kind)), finishIds = grg ? [] : notGel(await kindStageIds(cfg.finish_stage_id, kind));
   const [cast, finish, mold] = [await stageBlock(grg ? cfg.grg_stage_id : cfg.cast_stage_id, castIds, month, projectId), grg ? null : await stageBlock(cfg.finish_stage_id, finishIds, month, projectId), await moldBlock(cfg.mold_stage_id, month, projectId)];
   const sys = await systemBags(cfg, kind, castIds, month, projectId);
   const bags = sys.bags;   // الشكاير دايماً من المنصرف بالنظام (مفيش إدخال يدوي)
@@ -235,12 +315,24 @@ export async function computeLive(month, projectId = 0, inputs = null, kind = ''
   let additives = null;
   if (cast && additivesOf(cfg, kind).length) additives = await kindAdditives(cfg, kind, month, bags, cast);   // عرض فقط: النقل الفعلي لتكلفة المضاف بيتم في «توزيع غير المباشر» ويظهر هنا كمصروف على صب GRG
   if (cast) for (const m of cast.materials) m.per_bag = bags > 0 ? r4(m.qty / bags) : null;   // معيار الشيكارة
+  // جيلي كوت (GRP): قبل الاعتماد بيتعرض نصيب صب/تشطيب GRP كمعاينة داخل تكلفة الصب؛ بعد الاعتماد النصيب بقى أسطر تكلفة فعلية (داخل stageBlock)
+  let gel = null;
+  if (!projectId) {
+    const plan = await gelPlan(cfg, kind, month, castIds, finishIds);
+    if (plan) {
+      gel = { ...plan, remaining: r2(plan.total + num((await get(`SELECT COALESCE(SUM(amount),0) a FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? AND stage_id IN (${plan.stage_ids.map(() => '?').join(',')})`, month, ...plan.stage_ids))?.a)) };
+      gel.block = await stageBlock(cfg.gel_stage_id, plan.stage_ids, month, 0);
+      if (gel.block && !plan.applied && plan.total) { gel.block.transferred = r2(-plan.total); gel.block.total = r2(gel.block.total - plan.total); gel.block.preview = true; }
+      const castShare = plan.targets.find((t) => t.kind === 'cast');
+      if (cast && !plan.applied && castShare) { cast.transferred = r2(castShare.amount); cast.total = r2(cast.total + cast.transferred); cast.preview = true; }
+    }
+  }
   const per = (b) => (b && area > 0 ? r2(b.total / area) : null);
   if (cast) cast.per_m2 = per(cast); if (finish) finish.per_m2 = per(finish);
   const unit_cost = { cast: cast?.per_m2 ?? null, finish: finish?.per_m2 ?? null, total: area > 0 ? r2((cast?.total || 0) / area + (finish?.total || 0) / area) : null };
   return { month, kind, project_id: projectId || 0, config: cfg, stage_ids: { cast: castIds, finish: finishIds },
     inputs: { cement_lines: sys.lines, bags_system: sys.bags, bags, spread_rate: spread, area, basis: { ...basisOf(kind), pats: undefined } },
-    cast, finish, mold, additives, unit_cost, pool_total: r2((cast?.total || 0) + (finish?.total || 0)) };
+    cast, finish, mold, gel, additives, unit_cost, pool_total: r2((cast?.total || 0) + (finish?.total || 0)) };
 }
 
 /** الشيت الكامل: المعتمد بيرجع من الـ snapshot (ثابت) + تنبيه لو الأرقام الحية اختلفت بعد الاعتماد */
@@ -282,7 +374,16 @@ export async function approvePeriod(month, projectId, user, kind = '') {
     if (!live.stage_ids.cast.length) throw new AppError('اربط مرحلة «صب GRG» من «ربط المراحل والمواد»');
   } else if (!live.config.cast_stage_id || !live.config.finish_stage_id) throw new AppError('اربط مرحلتي الصب والتشطيب من إعدادات التكاليف');
   if (!isGRG(kind) && (!live.stage_ids.cast.length || !live.stage_ids.finish.length)) throw new AppError(`مفيش مراحل فرعية لنوع ${kind} تحت الصب والتشطيب — اسم المرحلة الفرعية لازم يحتوي على ${kind}`);
-  await run(`UPDATE unit_cost_periods SET status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, JSON.stringify(live), user?.id ?? null, cur.id);
+  await tx(async () => {
+    let fin = live;
+    { const cfg0 = await getConfig(); const gelIds = await gelStageIds(cfg0);   // GRP: نقل تكلفة جيلي كوت (تصفير + توزيع بنسبة البوليستر) قبل تثبيت السعر
+      if (String(kind).toUpperCase() === 'GRP' && gelIds.length) {
+        const castIds = (await kindStageIds(cfg0.cast_stage_id, kind)).filter((id) => !gelIds.includes(id)); const finishIds = (await kindStageIds(cfg0.finish_stage_id, kind)).filter((id) => !gelIds.includes(id));
+        await applyGelTransfer(await gelPlan(cfg0, kind, month, castIds, finishIds), cfg0, castIds, month);
+        fin = await computeLive(month, pid, null, kind);
+      } }
+    await run(`UPDATE unit_cost_periods SET status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, JSON.stringify(fin), user?.id ?? null, cur.id);
+  });
   return await getSheet(month, pid, kind);
 }
 export async function reopenPeriod(month, projectId, kind = '') {
@@ -290,6 +391,7 @@ export async function reopenPeriod(month, projectId, kind = '') {
   if (!cur || cur.status !== 'approved') throw new AppError('الشهر غير معتمد');
   const used = await get(`SELECT p.name FROM costing_runs r JOIN projects p ON p.id=r.project_id WHERE r.month=? AND r.status='approved' LIMIT 1`, month);
   if (used) throw new AppError(`تكلفة المنتج التام لمشروع «${used.name}» معتمدة على سعر المتر ده — أعد فتحها من «تكاليف مشروعات» أولاً`);
+  if (String(kind).toUpperCase() === 'GRP') await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);   // رجوع تكلفة جيلي كوت لمرحلتها
   await run(`UPDATE unit_cost_periods SET status='draft', snapshot=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`, cur.id);
   return await getSheet(month, pid, kind);
 }
