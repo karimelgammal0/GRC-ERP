@@ -177,13 +177,7 @@ function extraPanel(ctx) {
 const TRANSFER_KINDS = ['transfer', 'custody_issue', 'custody_return'];
 export const vouchersPage = voucherScreen({ perm: null, unified: true, title: 'سندات القبض والصرف', noun: 'سند', kinds: ['disbursement', 'collection', 'transfer', 'custody_issue', 'custody_return', 'wage_payment'], srcLabel: 'جهة الصرف',
   note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور من شاشته المستقلة.' });
-export const expensesVoucherPage = voucherScreen({ perm: 'finance.expenses', title: 'سندات المدفوعات', noun: 'سند', kinds: ['disbursement', 'expense', 'supplier_payment', 'payment_other'], newKind: 'disbursement', only: 'expenses', srcLabel: 'مكان الصرف', newLabel: 'سند صرف جديد',
-  note: 'سند واحد تصرف بيه أكتر من مصروف وتسدد أكتر من مورد. اختر مكان الصرف (خزينة / بنك / عهدة) وبعدين أضف الأسطر. المصروف المباشر لازم له مشروع ومرحلة تصنيع، وسداد المورد بيتوزع تلقائياً على أقدم فواتيره المفتوحة والباقي بيفضل دفعة مقدمة. أنواع المدفوعات بتتكوّد من الإعدادات.' });
 export const wagePaymentsPage = voucherScreen({ perm: 'finance.wages', title: 'صرف الأجور والمرتبات', noun: 'سند صرف أجور', kinds: ['wage_payment'], newLabel: 'صرف أجور', note: 'اصرف مستحقات كشوف اليوميات والمرتبات الشهرية من خزينة أو عهدة.' });
-export const custodyVouchersPage = voucherScreen({ perm: 'finance.custody', title: 'سندات العهد والتحويلات', noun: 'سند', kinds: ['custody_issue', 'custody_return', 'transfer'], only: 'custody', newLabel: 'سند جديد',
-  note: 'صرف عهدة لموظف، أو رد باقي العهدة للخزينة، أو تحويل بين خزينتين/بنكين. مصروفات العهدة بتتسجل من «سندات المدفوعات» باختيار مكان الصرف: عهدة.' });
-export const otherVouchersPage = voucherScreen({ perm: 'finance.other', title: 'سندات المقبوضات', noun: 'سند', kinds: ['collection', 'receipt'], newKind: 'collection', only: 'receipts', srcLabel: 'مكان الإيداع', newLabel: 'سند مقبوضات جديد',
-  note: 'سند واحد تستلم بيه أكتر من مقبوض. اختر مكان الإيداع (خزينة / بنك / عهدة) وبعدين أضف الأسطر: نوع المقبوض ثم الاسم والقيمة. أنواع المقبوضات بتتكوّد من الإعدادات (عميل / مورد / عامل / عهدة / حساب).' });
 
 // ---------------- أرصدة الخزن والعهد + كشوف الحساب ----------------
 export async function treasuriesPage(root) {

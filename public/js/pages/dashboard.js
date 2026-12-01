@@ -1,11 +1,11 @@
 import { h, GET, PUT, META, APP, modal, toast, fmt, fq, kpi, card, pageHead } from '../core.js';
-const DEFAULT_SHORTCUTS = ['inventory/issues?new=1', 'purchases/invoices?new=1', 'finance/expenses?new=1', 'reports/hub'];
+const DEFAULT_SHORTCUTS = ['inventory/issues?new=1', 'purchases/invoices?new=1', 'finance/vouchers', 'reports/hub'];
 const savedShortcuts = () => { try { const v = JSON.parse(META.me.shortcuts || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
 function quickAccessCard() {
   const host = h('div');
   const draw = () => {
     const cat = APP.catalog(); const byKey = Object.fromEntries(cat.map((c) => [c.key, c]));
-    const keys = (savedShortcuts() ?? DEFAULT_SHORTCUTS).map((k) => k.replace(/^sales\/fg-stock/, 'production/fg-stock')); const items = keys.map((k) => byKey[k]).filter(Boolean);
+    const keys = (savedShortcuts() ?? DEFAULT_SHORTCUTS).map((k) => k.replace(/^sales\/fg-stock/, 'production/fg-stock').replace(/^finance\/(expenses|custody|other)(?=\?|$)/, 'finance/vouchers')); const items = keys.map((k) => byKey[k]).filter(Boolean);
     host.replaceChildren(items.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } }, items.map((c) => h('a.btn' + (c.isNew ? '.primary' : ''), { href: c.href }, (c.isNew ? '＋ ' : '') + c.label.replace(/^＋\s*/, ''))))
       : h('div.empty-state', 'لا توجد اختصارات — اضغط «تخصيص» لإضافة الصفحات والأزرار اللي بتستخدمها كتير'));
   };
