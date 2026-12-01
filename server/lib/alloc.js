@@ -8,7 +8,7 @@
 import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
 import { acc } from './core.js';
 import { replaceJournal, deleteJournals } from './gl.js';
-import { getConfig, systemBags, grgStageIds, kindStageIds, additivesOf, gelStageIds, MONTH_RE } from './costing.js';
+import { getConfig, systemBags, grgStageIds, grpStageIds, kindStageIds, additivesOf, gelStageIds, MONTH_RE } from './costing.js';
 
 const dc = (account_id, amount, extra = {}) => (amount >= 0 ? { account_id, debit: amount, credit: 0, ...extra } : { account_id, debit: 0, credit: -amount, ...extra });
 const cr = (account_id, amount, extra = {}) => dc(account_id, -amount, extra);
@@ -42,7 +42,7 @@ export async function computeAlloc(month) {
   // ---- المواد المضافة للخلطة (GRG: لكل شيكارة جبس، GRP: لكل كجم بوليستر): لو مش مصروفة فعلاً لمرحلة صب النوع بتتحسب بالمعيار وبتتخصم من مواد الغير مباشر ----
   const delta = new Map(); let reclassTotal = 0;
   for (const kind of ['GRG', 'GRP']) {
-    const kIds = kind === 'GRG' ? await grgStageIds(cfg) : (await kindStageIds(cfg.cast_stage_id, 'GRP')).filter((id) => !gelIds.includes(id)); const adds = additivesOf(cfg, kind);
+    const kIds = kind === 'GRG' ? await grgStageIds(cfg) : (await grpStageIds(cfg)).filter((id) => !gelIds.includes(id)); const adds = additivesOf(cfg, kind);
     if (!kIds.length || !adds.length) continue;
     const sys = await systemBags(cfg, kind, kIds, month, 0);
     const to = kind === 'GRG' ? (await leaves(cfg.grg_stage_id))[0] : kIds[0];

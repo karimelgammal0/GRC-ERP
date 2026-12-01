@@ -155,6 +155,13 @@ export async function grgStageIds(cfg) {
   return [cfg.grg_stage_id, ...kids.map((k) => k.id)];
 }
 const isGRG = (kind) => String(kind).toUpperCase() === 'GRG';
+const isGRP = (kind) => String(kind).toUpperCase() === 'GRP';
+/** GRP: مرحلة فرعية واحدة «صب وتشطيب» (اسمها فيه GRP) — بتتدوّر تحت الصب والتشطيب الاتنين، فمهما كانت متعلّقة بأنهي أب بتتلقط، ولو فيه أكتر من واحدة بتتجمّع كلها كمرحلة واحدة. النوع ده ملوش تشطيب منفصل */
+export async function grpStageIds(cfg) {
+  const out = [];
+  for (const parent of [cfg.cast_stage_id, cfg.finish_stage_id]) for (const id of await kindStageIds(parent, 'GRP')) if (!out.includes(id)) out.push(id);
+  return out;
+}
 
 /** المواد المضافة لخلطة GRG (معيار لكل شيكارة جبس معيارية):
  *  لو الصنف مصروف فعلاً لصب GRG بنستخدم الفعلي؛ لو مش موجود ضمن الصب بيتحسب تلقائياً (الكمية المعيارية × التكلفة)
@@ -306,7 +313,7 @@ export async function syncGelcoat(month) {
   const per = await get(`SELECT status FROM unit_cost_periods WHERE month=? AND project_id=0 AND UPPER(kind)='GRP'`, month);
   if (per?.status !== 'approved') return;
   const cfg = await getConfig(); const gelIds = await gelStageIds(cfg); if (!gelIds.length) return;
-  const castIds = (await kindStageIds(cfg.cast_stage_id, 'GRP')).filter((id) => !gelIds.includes(id)), finishIds = (await kindStageIds(cfg.finish_stage_id, 'GRP')).filter((id) => !gelIds.includes(id));
+  const castIds = (await grpStageIds(cfg)).filter((id) => !gelIds.includes(id)), finishIds = [];
   const plan = await gelPlan(cfg, 'GRP', month, castIds, finishIds); if (!plan) return;
   const want = new Map(); const bump = (m, k, v) => m.set(k, r2((m.get(k) || 0) + v));
   for (const t of plan.targets) bump(want, `${t.kind === 'mold' ? cfg.mold_stage_id : castIds[0]}|${t.project_id || 0}`, t.amount);
@@ -344,10 +351,10 @@ export async function computeLive(month, projectId = 0, inputs = null, kind = ''
   if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح (YYYY-MM)');
   const cfg = await getConfig(); const saved = await getPeriod(month, 0, kind);   // معدل الفرد والإعدادات شهرية واحدة لكل المشروعات
   const spread = num(inputs?.spread_rate ?? saved?.spread_rate);
-  const grg = isGRG(kind);   // GRG: مرحلة واحدة فقط (صب GRG) بدون تشطيب
+  const grg = isGRG(kind), grp = isGRP(kind), single = grg || grp;   // GRG (صب GRG) وGRP (صب وتشطيب): مرحلة واحدة فقط بدون تشطيب منفصل
   const gelIds = await gelStageIds(cfg); const notGel = (a) => a.filter((id) => !gelIds.includes(id));   // مرحلة جيلي كوت مش جزء من الصب/التشطيب حتى لو اسمها فيه GRP
-  const castIds = notGel(grg ? await grgStageIds(cfg) : await kindStageIds(cfg.cast_stage_id, kind)), finishIds = grg ? [] : notGel(await kindStageIds(cfg.finish_stage_id, kind));
-  const [cast, finish, mold] = [await stageBlock(grg ? cfg.grg_stage_id : cfg.cast_stage_id, castIds, month, projectId), grg ? null : await stageBlock(cfg.finish_stage_id, finishIds, month, projectId), await moldBlock(cfg.mold_stage_id, month, projectId)];
+  const castIds = notGel(grg ? await grgStageIds(cfg) : grp ? await grpStageIds(cfg) : await kindStageIds(cfg.cast_stage_id, kind)), finishIds = single ? [] : notGel(await kindStageIds(cfg.finish_stage_id, kind));
+  const [cast, finish, mold] = [await stageBlock(grg ? cfg.grg_stage_id : grp ? castIds[0] : cfg.cast_stage_id, castIds, month, projectId), single ? null : await stageBlock(cfg.finish_stage_id, finishIds, month, projectId), await moldBlock(cfg.mold_stage_id, month, projectId)];
   const sys = await systemBags(cfg, kind, castIds, month, projectId);
   const bags = sys.bags;   // الشكاير دايماً من المنصرف بالنظام (مفيش إدخال يدوي)
   const bs = basisOf(kind);
@@ -410,15 +417,17 @@ export async function approvePeriod(month, projectId, user, kind = '') {
   const live = await computeLive(month, pid, null, kind);
   if (!(live.inputs.spread_rate > 0)) throw new AppError(`أدخل ${basisOf(kind).spread_label} قبل الاعتماد`);
   if (!(live.inputs.bags > 0)) throw new AppError(`لا توجد كميات ${isCement(kind) ? 'أسمنت' : basisOf(kind).title.replace(/^ال/, '')} مصروفة للصب في هذا الشهر — تأكد من أصناف الأساس في «ربط المراحل والمواد»`);
-  if (isGRG(kind)) {
+  if (isGRP(kind)) {
+    if (!live.stage_ids.cast.length) throw new AppError('مفيش مرحلة فرعية لنوع GRP — اسم المرحلة «صب وتشطيب» لازم يحتوي على GRP وتتبع الصب أو التشطيب');
+  } else if (isGRG(kind)) {
     if (!live.stage_ids.cast.length) throw new AppError('اربط مرحلة «صب GRG» من «ربط المراحل والمواد»');
   } else if (!live.config.cast_stage_id || !live.config.finish_stage_id) throw new AppError('اربط مرحلتي الصب والتشطيب من إعدادات التكاليف');
-  if (!isGRG(kind) && (!live.stage_ids.cast.length || !live.stage_ids.finish.length)) throw new AppError(`مفيش مراحل فرعية لنوع ${kind} تحت الصب والتشطيب — اسم المرحلة الفرعية لازم يحتوي على ${kind}`);
+  if (!isGRG(kind) && !isGRP(kind) && (!live.stage_ids.cast.length || !live.stage_ids.finish.length)) throw new AppError(`مفيش مراحل فرعية لنوع ${kind} تحت الصب والتشطيب — اسم المرحلة الفرعية لازم يحتوي على ${kind}`);
   await tx(async () => {
     let fin = live;
     { const cfg0 = await getConfig(); const gelIds = await gelStageIds(cfg0);   // GRP: نقل تكلفة جيلي كوت (تصفير + توزيع بنسبة البوليستر) قبل تثبيت السعر
       if (String(kind).toUpperCase() === 'GRP' && gelIds.length) {
-        const castIds = (await kindStageIds(cfg0.cast_stage_id, kind)).filter((id) => !gelIds.includes(id)); const finishIds = (await kindStageIds(cfg0.finish_stage_id, kind)).filter((id) => !gelIds.includes(id));
+        const castIds = (await grpStageIds(cfg0)).filter((id) => !gelIds.includes(id)); const finishIds = [];
         await applyGelTransfer(await gelPlan(cfg0, kind, month, castIds, finishIds), cfg0, castIds, month);
         fin = await computeLive(month, pid, null, kind);
       } }
