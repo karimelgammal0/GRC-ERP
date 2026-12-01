@@ -133,7 +133,7 @@ near(rc.qty, 15 * 0.4, 'كمية النقل = الشكاير × المعيار')
 await approveAlloc('2026-09', { id: 1 });
 const gl5 = await val(`SELECT COALESCE(SUM(jl.debit-jl.credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='ialloc'`); near(gl5, 0, 'قيد التوزيع متوازن');
 gg = await computeLive('2026-09', 0, { spread_rate: 4 }, 'GRG');
-const shareG = (await getAlloc('2026-09')).targets.find((t) => t.stage_id === gcast3)?.amount || 0; ok(shareG > 0, 'مرحلة صب GRG واخدة نصيب من توزيع الباقي');
+const shareG = 0; ok((await getAlloc('2026-09')).pool.length > 0 && !(await getAlloc('2026-09')).targets?.length, 'V2: غير المباشر مجمّع جاهز للمشروعات، مش بيتحمّل على مرحلة الصب');
 near(gg.cast.total, 1000 + 500 + 90 + 120 + shareG, 'تكلفة صب GRG بعد نقل المضاف ونصيب التوزيع'); near(gg.unit_cost.total, (1000 + 500 + 90 + 120 + shareG) / 60, 'سعر متر GRG (صب فقط)');
 ok(!gg.additives.lines.find((x) => x.material_id === add1).auto, 'بعد النقل المادة بقت فعلية على صب GRG');
 await savePeriod({ month: '2026-09', kind: 'GRG', spread_rate: 4 }, { id: 1 }); const ag = await approvePeriod('2026-09', 0, { id: 1 }, 'GRG'); ok(ag.status === 'approved', 'اعتماد GRG بمرحلة واحدة');

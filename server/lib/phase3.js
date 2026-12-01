@@ -11,6 +11,7 @@ import { postJournal, replaceJournal, deleteJournals } from './gl.js';
 import { addMove, settle, removeMoves, stockOf, stockAsOf, onRecost } from './stock.js';
 import { DOCS, getDoc, saveDoc } from './docs.js';
 import { computeLive, getPeriod, getSheet } from './costing.js';
+import { getAlloc } from './alloc.js';
 export { DOCS };
 
 const dc = (account_id, amount, extra = {}) => (amount >= 0 ? { account_id, debit: amount, credit: 0, ...extra } : { account_id, debit: 0, credit: -amount, ...extra });
@@ -110,12 +111,13 @@ export async function computeRun(month, projectId) {
   const out = { month, project_id: projectId, project_name: project.name, status: saved?.status || 'new', items: [], problems: [], total_meters: meters, month_meters: allMeters };
   if (!prod.length) { out.problems.push('لا يوجد إنتاج تام مسجّل لهذا المشروع في الشهر'); return out; }
   const kinds = [...new Set(prod.map((r) => r.kind || 'GRC'))];
+  const allProd = await monthProduction(month); const kindsAll = [...new Set(allProd.map((r) => r.kind || 'GRC'))];   // أسعار كل أنواع الشهر لازمة لنسبة توزيع غير المباشر بين المشروعات
   const cfg = (await computeLive(month, 0, null, '')).config;
   // سعر المتر لكل نوع (لازم يكون معتمد)
   const unit = {};
-  for (const k of kinds) {
+  for (const k of kindsAll) {
     const p = await getPeriod(month, 0, k);
-    if (p?.status !== 'approved') { out.problems.push(`اعتمد سعر متر ${k} لشهر ${month} من «تكلفة المتر» أولاً`); continue; }
+    if (p?.status !== 'approved') { if (kinds.includes(k)) out.problems.push(`اعتمد سعر متر ${k} لشهر ${month} من «تكلفة المتر» أولاً`); continue; }
     const s = await getSheet(month, 0, k);
     unit[k] = { cast: num(s.unit_cost.cast), finish: num(s.unit_cost.finish), cast_ids: s.stage_ids?.cast || [], finish_ids: s.stage_ids?.finish || [], cast_stage_id: String(k).toUpperCase() === 'GRG' ? cfg.grg_stage_id : cfg.cast_stage_id };
   }
@@ -124,7 +126,14 @@ export async function computeRun(month, projectId) {
   const mold = r2(num(live.mold?.by_project?.find((r) => r.project_id === Number(projectId))?.total));
   // V2: مفيش نصف مصنّع ولا مباشر خارج المتر ولا مرحّل — قيمة البند = أمتاره × سعر متر نوعه (+ نصيبه من الغير مباشر). القوالب مش داخلة قيمة البند:
   // بتتقيّد شهرياً على تكلفة المبيعات (مدين تكلفة المبيعات / دائن قوالب تحت التشغيل) وبتظهر كارت مستقل في المستخلص.
-  const indPool = 0, share = 0, indirect = 0;
+  // غير المباشر (V2): المجمّع الشهري بيتوزع على المشروعات بنسبة إجمالي تكلفة كل مشروع = (أمتاره × أسعار أنواعها) + قوالبه، ونصيب المشروع بيتقسم على بنوده بنسبة تكلفة البند
+  const baseOf = new Map();
+  for (const r of allProd) { const u = unit[r.kind || 'GRC']; if (u) baseOf.set(r.project_id, (baseOf.get(r.project_id) || 0) + num(r.meters) * (u.cast + u.finish)); }
+  let B = 0, myBase = 0;
+  for (const [pid, v] of baseOf) { const mv = r2(num(live.mold?.by_project?.find((x) => x.project_id === Number(pid))?.total)); const b = r2(v) + mv; B += b; if (Number(pid) === Number(projectId)) myBase = b; }
+  const al = await getAlloc(month); const alPool = al.pool || [];
+  const indPool = r2(alPool.reduce((t, x) => t + num(x.amount), 0)); const share = B > 0 ? myBase / B : 0; const indirect = r2(indPool * share);
+  const indLines = []; { let left = indirect; alPool.forEach((x, i) => { const v = i === alPool.length - 1 ? left : r2(num(x.amount) * share); left = r2(left - v); if (v) indLines.push({ account_id: x.account_id, amount: v, label: `غير مباشر — ${x.name}` }); }); }
   let poolCast = 0, poolFinish = 0; const byStageIds = []; const items = [];
   for (const r of prod) {
     const k = r.kind || 'GRC', u = unit[k] || { cast: 0, finish: 0, auto: 0 }; const m = num(r.meters);
@@ -134,8 +143,9 @@ export async function computeRun(month, projectId) {
     if (finV) byStageIds.push({ ids: u.finish_ids?.length ? u.finish_ids : [cfg.finish_stage_id], amt: finV, label: 'تشطيب (سعر المتر)' });
     items.push({ item_id: r.item_id, name: r.name, kind: k, qty: r4(r.qty), meters: r4(m), pool: r2(castV + finV), extras: extV, value: r2(castV + finV + extV) });
   }
+  { const P = items.reduce((t, i) => t + i.pool, 0); let left = indirect; items.forEach((i, n) => { const v = n === items.length - 1 ? left : (P > 0 ? r2(indirect * i.pool / P) : 0); left = r2(left - v); i.extras = v; i.value = r2(i.pool + v); }); }
   // فرق التقريب على آخر بند عشان إجمالي البنود = إجمالي تكلفة المشروع
-  const target = r2(poolCast + poolFinish);   // قيمة التام (بدون القوالب)
+  const stagePart = r2(poolCast + poolFinish), target = r2(stagePart + indirect);   // قيمة التام = سعر المتر + نصيبه من غير المباشر (بدون القوالب)
   const diff = r2(target - items.reduce((t, i) => t + i.value, 0));
   if (items.length) items[items.length - 1].value = r2(items[items.length - 1].value + diff);
   items.forEach((i) => { i.unit_cost = i.qty > 0 ? r4(i.value / i.qty) : 0; });
@@ -151,9 +161,9 @@ export async function computeRun(month, projectId) {
   }
   const moldCr = []; if (mold > 0) { const ma = await stageAcc(cfg.mold_stage_id); if (!ma) out.problems.push('مرحلة القوالب لازم تكون مربوطة بحساب إنتاج تحت التشغيل'); else moldCr.push({ account_id: ma, amount: mold, label: 'قوالب (تكلفة مبيعات الشهر)', stage_id: cfg.mold_stage_id }); }
   const credSum = r2(credits.reduce((t, c) => t + c.amount, 0));
-  if (credits.length && credSum !== target) { const big = credits.reduce((a, b) => (b.amount > a.amount ? b : a)); big.amount = r2(big.amount + target - credSum); }
-  Object.assign(out, { items, credits, mold_credits: moldCr, mold_cost: mold, total: target, per_meter: meters > 0 ? r4(target / meters) : 0,
-    parts: { pool_cast: r2(poolCast), pool_finish: r2(poolFinish), mold, indirect_pool: indPool, indirect_share: r4(share), indirect }, unit });
+  if (credits.length && credSum !== stagePart) { const big = credits.reduce((a, b) => (b.amount > a.amount ? b : a)); big.amount = r2(big.amount + stagePart - credSum); }
+  Object.assign(out, { items, credits, ind_credits: indLines, mold_credits: moldCr, mold_cost: mold, total: target, per_meter: meters > 0 ? r4(target / meters) : 0,
+    parts: { pool_cast: r2(poolCast), pool_finish: r2(poolFinish), mold, indirect_pool: indPool, indirect_share: r4(share), indirect, stage_part: stagePart }, unit });
   return out;
 }
 
@@ -186,7 +196,7 @@ async function _approveRun(month, projectId, user) {
   }
   await settle(pairs, { type: 'fgrun', id: runId });
   await replaceJournal({ date: monthEnd(month), source_type: 'fgrun', source_id: runId, description: `تحميل تكلفة المنتج التام ${month} — ${r.project_name}`,
-    lines: [...dr, ...(r.mold_cost > 0 ? [dc(await acc('acc_cogs'), r.mold_cost, { project_id: projectId }), ...r.mold_credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, stage_id: c.stage_id }))] : []), ...r.credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, ...(c.stage_id ? { stage_id: c.stage_id } : {}) }))] });
+    lines: [...dr, ...(r.mold_cost > 0 ? [dc(await acc('acc_cogs'), r.mold_cost, { project_id: projectId }), ...r.mold_credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, stage_id: c.stage_id }))] : []), ...[...r.credits, ...(r.ind_credits || [])].map((c) => cr(c.account_id, c.amount, { project_id: projectId, ...(c.stage_id ? { stage_id: c.stage_id } : {}) }))] });
   await run(`UPDATE costing_runs SET mold_cost=?, status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, r.mold_cost || 0, JSON.stringify(r), user?.id ?? null, runId);
   return await getRun(month, projectId);
 }
