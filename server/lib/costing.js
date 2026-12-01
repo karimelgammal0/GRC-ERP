@@ -263,7 +263,14 @@ export async function gelPlan(cfg, kind, month, castIds, finishIds) {
   const byType = { material: 0, labor: 0, expense: 0 }; for (const r of raw) byType[r.cost_type] = r2(byType[r.cost_type] + num(r.amt));
   const total = r2(byType.material + byType.labor + byType.expense);
   const applied = !!(await get(`SELECT 1 x FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? LIMIT 1`, month));
-  const moldPoly = await polyByProject(cfg, kind, await moldStageIds(cfg), month);
+  // V2: نصيب القوالب من جيلي كوت بيتقسم على المشروعات بنسبة تكلفة قوالب كل مشروع (مش بوليستر كل مشروع) — البوليستر بيحدد بس نسبة القوالب ككل مقابل صب وتشطيب GRP
+  const moldIds = await moldStageIds(cfg); let moldPoly = await polyByProject(cfg, kind, moldIds, month);
+  if (moldIds.length && moldPoly.length) {
+    const mq = moldPoly.reduce((t, x) => t + x.qty, 0);
+    const cst = await all(`SELECT COALESCE(project_id,0) pid, SUM(amount) amt FROM cost_lines WHERE substr(date,1,7)=? AND stage_id IN (${moldIds.join(',')}) AND cost_class NOT IN ('transfer') AND source_type NOT LIKE 'gelcoat_%' GROUP BY COALESCE(project_id,0) HAVING SUM(amount)>0`, month);
+    const ct = cst.reduce((t, x) => t + num(x.amt), 0);
+    if (ct > 0) moldPoly = cst.map((x) => ({ project_id: x.pid || null, qty: r4(mq * num(x.amt) / ct) }));
+  }
   const castFin = (await polyByProject(cfg, kind, [...castIds, ...finishIds].filter((id) => !gel.includes(id)), month)).reduce((t, x) => t + x.qty, 0);
   const targets = [...moldPoly.map((x) => ({ kind: 'mold', project_id: x.project_id, qty: x.qty })), ...(castFin > 0 ? [{ kind: 'cast', project_id: 0, qty: r4(castFin) }] : [])];
   const sumQ = targets.reduce((t, x) => t + x.qty, 0);
