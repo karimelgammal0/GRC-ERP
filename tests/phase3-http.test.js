@@ -34,7 +34,7 @@ r = await call('POST', '/doc/production_log', { date: '2026-06-10', project_id: 
 r = await call('GET', '/doc/production_log?from=2026-06-01&to=2026-06-30', null, A); ok(r.status === 200 && r.json.length === 1 && Number(r.json[0].meters) === 9, 'قائمة الإنتاج بالأمتار');
 r = await call('GET', '/costs/runs?month=2026-06', null, A); ok(r.status === 200 && r.json.length === 1 && r.json[0].status === 'new', 'نظرة الشهر');
 r = await call('GET', `/costs/run?month=2026-06&project_id=${prj}`, null, A); ok(r.status === 200 && r.json.problems.length > 0, 'التشغيل فيه تنبيه سعر المتر');
-r = await call('POST', '/costs/run/approve', { month: '2026-06', project_id: prj }, A); ok(r.status === 400, 'اعتماد قبل سعر المتر مرفوض');
+r = await call('POST', '/costs/month/approve', { month: '2026-06' }, A); ok(r.status === 400, 'اعتماد من غير إجابة «تم تسجيل الكل» مرفوض');
 r = await call('GET', '/p3/availability?project_id=' + prj, null, A); ok(r.status === 200 && Array.isArray(r.json), 'الرصيد المتاح');
 r = await call('GET', '/reports/quantities?month=2026-06', null, A); ok(r.status === 200 && r.json.length === 1 && r.json[0].in_month === 4, 'تقرير الكميات');
 r = await call('GET', '/reports/client-balances', null, A); ok(r.status === 200 && r.json.rows, 'أرصدة العملاء');
@@ -47,7 +47,7 @@ const hash = (await get('SELECT pass_hash FROM users WHERE username=?', 'admin')
 const uid = await insertRow('users', { username: 'plain', name: 'عادي', pass_hash: hash, role: 'user', must_change: 0 }, ['username', 'name', 'pass_hash', 'role', 'must_change']);
 r = await call('POST', '/login', { username: 'plain', password: 'admin123' }); const B = r.cookie;
 for (const [m, p, b] of [['GET', '/doc/production_log'], ['GET', '/doc/delivery_note'], ['GET', '/doc/client_certificate'], ['GET', '/costs/runs?month=2026-06'], ['GET', '/costs/control?from=2026-06&to=2026-06'], ['GET', '/costs/month?month=2026-06'], ['POST', '/costs/month/approve', { month: '2026-06', all_recorded: true }], ['POST', '/costs/month/reopen', { month: '2026-06' }], ['GET', '/costs/control/projects?month=2026-06&kind=GRC'], ['GET', '/p3/availability?project_id=1'], ['GET', '/reports/client-balances'], ['GET', '/reports/profitability'], ['GET', '/reports/quantities?month=2026-06'],
-  ['POST', '/doc/production_log', { date: '2026-06-10', project_id: prj, lines: [{ item_id: item, qty: 1 }] }], ['POST', '/costs/run/approve', { month: '2026-06', project_id: prj }]]) {
+  ['POST', '/doc/production_log', { date: '2026-06-10', project_id: prj, lines: [{ item_id: item, qty: 1 }] }], ['POST', '/costs/month/approve', { month: '2026-06' }]]) {
   r = await call(m, p, b, B); ok(r.status === 403, `${m} ${p} ممنوع بدون صلاحية (${r.status})`);
 }
 console.log('▶ نوع المنتج التام');
