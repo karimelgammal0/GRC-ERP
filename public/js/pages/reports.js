@@ -48,18 +48,18 @@ function openDrill(filters, title) {
   GET('/reports/cost-lines', filters).then((rows) => body.replaceChildren(costTable(rows)));
 }
 // رابط المستند المصدر لسطر تكلفة: [الصفحة, مفتاح الصلاحية]
-const VOUCHER_PG = { supplier_payment: 'expenses', expense: 'expenses', disbursement: 'expenses', wage_payment: 'wages', custody_issue: 'custody', custody_return: 'custody', transfer: 'custody', receipt: 'other', payment_other: 'expenses', collection: 'other' };
+const VOUCHER_PG = { supplier_payment: 'expenses', expense: 'expenses', disbursement: 'expenses', wage_payment: 'wages', custody_issue: 'custody', custody_return: 'custody', transfer: 'custody', receipt: 'other', payment_other: 'expenses', collection: 'other' };   // القيمة = الصلاحية؛ الصفحة دايماً «سندات القبض والصرف»
 const docPage = (r) => {
   const t = r.source_type;
   if (t === 'issue') return ['inventory', r.doc_kind === 'site' || r.doc_kind === 'site_in' ? 'site-transfers' : r.doc_kind === 'return' ? 'returns' : 'issues'];
-  if (t === 'voucher') return VOUCHER_PG[r.doc_kind] ? ['finance', VOUCHER_PG[r.doc_kind]] : null;
+  if (t === 'voucher') return VOUCHER_PG[r.doc_kind] ? ['finance', 'vouchers', `finance.${VOUCHER_PG[r.doc_kind]}`] : null;
   return { receipt: ['purchases', 'receipts'], invoice: ['purchases', 'invoices'], preturn: ['purchases', 'returns'], adjustment: ['inventory', 'adjustments'],
     labor: ['hr', 'labor'], labor_advance: ['hr', 'labor-advances'], external_advance: ['hr', 'external-advances'], payroll: ['hr', 'payroll'] }[t] || null;
 };
 const docLink = (r) => {
   if (!r.doc_no) return '';
   const pg = docPage(r);
-  return pg && can(`${pg[0]}.${pg[1]}`) ? h('a', { href: `#/${pg[0]}/${pg[1]}?id=${r.source_id}`, title: 'فتح المستند' }, r.doc_no) : r.doc_no;
+  return pg && can(pg[2] || `${pg[0]}.${pg[1]}`) ? h('a', { href: `#/${pg[0]}/${pg[1]}?id=${r.source_id}`, title: 'فتح المستند' }, r.doc_no) : r.doc_no;
 };
 const costTable = (rows) => table({ name: 'تفاصيل التكلفة', compact: true, rows,
   cols: [{ k: 'date', l: 'التاريخ' }, { k: 'doc_no', l: 'رقم المستند', render: docLink, text: (r) => r.doc_no || '' }, { k: 'project_name', l: 'المشروع' }, { k: 'item_name', l: 'البند' }, { k: 'stage_name', l: 'المرحلة' }, { k: 'cost_type', l: 'النوع', text: (r) => labelOf(CT, r.cost_type) },

@@ -24,8 +24,8 @@ const NAV = [
     ['balances', 'أرصدة المخزون', inv.balancesPage], ['stock-card', 'كارت الصنف', inv.stockCardPage], ['moves', 'حركة المخزون', inv.movesPage]] },
   { id: 'hr', ico: '☺', title: 'الأجور والمرتبات', items: [['labor-advances', 'سلف عمال يومية', hr.laborAdvancesPage], ['external-advances', 'سلف خارجية', hr.externalAdvancesPage], ['labor', 'يوميات العمالة', hr.laborSheetsPage], ['payroll', 'الرواتب الشهرية', hr.payrollPage]] },
   { id: 'finance', ico: '$', title: 'الإدارة المالية', items: [
-    ['treasuries', 'أرصدة الخزن والعهد', fin.treasuriesPage], ['vouchers', 'سندات القبض والصرف', fin.vouchersPage], ['custody', 'سندات العهد والتحويلات', fin.custodyVouchersPage, true], ['expenses', 'سندات المدفوعات', fin.expensesVoucherPage, true],
-    ['other', 'سندات المقبوضات', fin.otherVouchersPage, true], ['wages', 'صرف الأجور', fin.wagePaymentsPage],
+    ['treasuries', 'أرصدة الخزن والعهد', fin.treasuriesPage], ['vouchers', 'سندات القبض والصرف', fin.vouchersPage],
+    ['wages', 'صرف الأجور', fin.wagePaymentsPage],
     ['custody-statement', 'كشف حساب عهد', fin.custodyStatementPage], ['treasury-statement', 'كشف خزينة', fin.treasuryStatementPage, true]] },
   { id: 'costs', ico: '∑', title: 'التكاليف', items: [['month-close', 'اعتماد الشهر', cst.monthClosePage], ['alloc', 'توزيع غير المباشر', cst.allocPage], ['unit-cost', 'تكلفة المتر', cst.unitCostPage], ['history', 'سجل أسعار المتر', cst.historyPage], ['control', 'مراقبة التكاليف', cst.controlPage], ['projects-cost', 'تكاليف مشروعات', cst.projectsCostPage], ['config', 'ربط المراحل والمواد', cst.configPage]] },
   { id: 'production', ico: '▤', title: 'الإنتاج التام', items: [['log', 'سجل الإنتاج التام', sal.productionLogPage], ['quantities', 'كميات الإنتاج التام', rep.productionQtyPage], ['fg-stock', 'مخزن المنتجات التامة', sal.fgStockPage]] },
@@ -126,8 +126,10 @@ function buildCatalog() {
 }
 APP.catalog = buildCatalog;
 let S = null;
+const OLD_VOUCHER_PAGES = new Set(['custody', 'expenses', 'other']);   // شاشات اتدمجت في «سندات القبض والصرف» — الروابط القديمة بتتحوّل لها
 async function route() {
   if (!S) return; const { mod, page, params } = parse();
+  if (mod === 'finance' && OLD_VOUCHER_PAGES.has(page)) { location.hash = location.hash.replace(`#/finance/${page}`, '#/finance/vouchers'); return; }
   if (mod === 'menu') { S.draw(); menuScreen(S.view, page); window.scrollTo(0, 0); return; }
   const g = NAV.find((x) => x.id === mod); const it = g?.items.find((i) => i[0] === page);
   if (mod === 'dashboard' && !pageOk(g, page)) { // مفيش صلاحية للوحة التحكم ← نفتح أول صفحة متاحة للمستخدم
