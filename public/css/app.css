@@ -116,6 +116,8 @@ input.ro, select.ro { background: #f1efe8; color: var(--ink2); }
 .totals div { text-align: left; } .totals small { display: block; color: var(--ink2); } .totals b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .note { background: var(--info-l); color: #174a82; border-radius: 8px; padding: 9px 13px; margin-bottom: 12px; font-size: 13.5px; }
+/* التعليمات الإرشادية (المربع الأزرق) متشالة من البرنامج؛ .keep للرسائل الوظيفية (حالة/تنبيه) اللي لازم تفضل ظاهرة */
+.note:not(.warn):not(.bad):not(.keep) { display: none; }
 .note.warn { background: var(--warn-l); color: #7a400a; } .note.bad { background: var(--bad-l); color: #8e1d17; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .chip { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 4px 13px; cursor: pointer; font-weight: 600; font-size: 13px; }

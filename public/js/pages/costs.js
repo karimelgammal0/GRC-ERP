@@ -43,7 +43,7 @@ export async function configPage(root, params = {}) {
       h('td', h('input', { type: 'number', step: 'any', min: 0, value: a.ratio, disabled: !canEdit, style: { width: '110px' }, onchange: (e) => { a.ratio = Number(e.target.value); } })),
       h('td', byId('materials', a.material_id)?.unit_id ? nameOf('units', byId('materials', a.material_id).unit_id) : ''),
       h('td', canEdit ? h('button.btn.sm', { onclick: () => { adds.splice(i, 1); drawAdds(); } }, 'حذف') : null)))))
-      : h('div.note', `مفيش مواد مضافة للخلطة لسه — ضيف الأصناف اللي بتتضاف على ${bm.unit_short} ${bm.title.replace(/^ال/, '')}.`));
+      : h('div.note.keep', `مفيش مواد مضافة للخلطة لسه — ضيف الأصناف اللي بتتضاف على ${bm.unit_short} ${bm.title.replace(/^ال/, '')}.`));
     const addPick = fieldInput({ t: 'fk', ref: 'materials', combo: true, filter: (x) => !adds.some((a) => a.material_id === x.id) }, null); addPick.style.minWidth = '280px';
     const addAdd = h('button.btn', { onclick: () => { const id = addPick.get(); if (!id || adds.some((a) => a.material_id === id)) return; adds.push({ material_id: id, ratio: 1 }); addPick.set?.(null); drawAdds(); } }, '＋ إضافة مادة للخلطة');
     drawAdds();
