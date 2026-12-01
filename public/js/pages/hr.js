@@ -107,14 +107,14 @@ const printLabor = (doc) => {
   lines.forEach((l) => { (grp[l._g] ||= []).push(l); });
   const grpSum = (l, f) => grp[l._g].reduce((a, x) => a + f(x), 0);
   const rows = lines.map((l) => { const isFirst = !first.has(l._g); first.add(l._g); const n = isFirst ? Math.round(grpSum(l, lbNet)) : ''; return [nameOf('employees', l.employee_id), fq(l.days), fq(l.ot_days), fmt(l.rate), fmt(lbBasic(l)), fmt(lbOt(l)), fmt(l.ext_advance), fmt(lbBasic(l) + lbOt(l)),
-    fmt(l.other_additions), fmt(l.other_deductions), fmt(l.advance), isFirst ? fmt(grpSum(l, lbGross)) : '', isFirst ? fmt(grpSum(l, lbAdv)) : '', n === '' ? '' : fmt(n, 0), nameOf('projects', l.project_id), nameOf('project_items', l.item_id), l.stage_id ? nameOf('stages', l.stage_id) : INDIRECT]; });
+    fmt(l.other_additions), fmt(l.other_deductions), fmt(l.advance), isFirst ? fmt(grpSum(l, lbGross)) : '', isFirst ? fmt(grpSum(l, lbAdv)) : '', n === '' ? '' : fmt(n, 0), l.stage_id ? nameOf('stages', l.stage_id) : INDIRECT]; });
   const T = (f) => lines.reduce((a, l) => a + (Number(f(l)) || 0), 0); const emps = new Set(lines.map((l) => l.employee_id)).size;
   const wages = T((l) => lbBasic(l) + lbOt(l)), add = T((l) => l.other_additions), ded = T((l) => l.other_deductions), adv = T((l) => l.advance), netT = sumNets(lines);
   const { rows: sr, tot } = stageSummary(lines);
   printSheet({ title: 'كشف يومية العمالة', no: doc.no, date: doc.date, landscape: true,
     meta: [['المدة', `${doc.period_from} → ${doc.period_to}`], ['اسم المدة', doc.period_name], ['عدد العاملين', fq(emps)]],
-    cols: ['العامل', 'أيام أساسي', 'أيام سهرات', 'اليومية', 'قيمة الأساسي', 'قيمة السهرات', 'سلفة خارجية', 'إجمالي الأجر', 'إضافات', 'خصومات', 'سلفة', 'الإجمالي', 'السلف', 'الصافي', 'المشروع', 'البند', 'المرحلة'], rows,
-    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(T((l) => l.ext_advance)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(T(lbGross)), fmt(T(lbAdv)), fmt(netT, 0), '', '', ''],
+    cols: ['العامل', 'أيام أساسي', 'أيام سهرات', 'اليومية', 'قيمة الأساسي', 'قيمة السهرات', 'سلفة خارجية', 'إجمالي الأجر', 'إضافات', 'خصومات', 'سلفة', 'الإجمالي', 'السلف', 'الصافي', 'المرحلة'], rows,
+    foot: ['الإجمالي', fq(T((l) => l.days)), fq(T((l) => l.ot_days)), '', fmt(T(lbBasic)), fmt(T(lbOt)), fmt(T((l) => l.ext_advance)), fmt(wages), fmt(add), fmt(ded), fmt(adv), fmt(T(lbGross)), fmt(T(lbAdv)), fmt(netT, 0), ''],
     totals: [['عدد العاملين', fq(emps)], ['إجمالي الأجور', fmt(wages)], ['الإضافات', fmt(add)], ['الخصومات', fmt(ded)], ['السلف', fmt(adv)], ['صافي المنصرف', fmt(netT, 0)]],
     sections: [{ title: 'ملخص حسب المرحلة', cols: ['المرحلة', 'أيام أساسي', 'أيام سهرات', 'قيمة الأساسي', 'قيمة السهرات', 'إجمالي الأجور'], rows: sr.map((r) => [r.name, fq(r.days), fq(r.ot), fmt(r.basic), fmt(r.otv), fmt(r.wages)]),
       foot: ['الإجمالي', fq(tot.days), fq(tot.ot), fmt(tot.basic), fmt(tot.otv), fmt(tot.wages)] }],
@@ -147,7 +147,7 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
         l.stage_id = e.cost_class === 'direct' ? mainStageOf(e.default_stage_id) : null; l.advance = ctx.advMap ? (ctx.advMap[v] || 0) : 0; if (!ctx.advMap) pullAdvances(ctx); ctx.setLines(ctx.lines); } },
       { l: '', merge: true, w: '40px', render: (l, ctx, readonly) => (readonly || !l.employee_id ? h('span') : h('button.btn.sm', { title: 'إضافة سطر لنفس العامل على مرحلة تانية', onclick: () => {
         const g = grpOf(ctx, l); const last = ctx.lines.indexOf(g[g.length - 1]);
-        ctx.lines.splice(last + 1, 0, { days: 1, _g: l._g, employee_id: l.employee_id, rate: l.rate, advance: 0, project_id: g[g.length - 1].project_id || null }); ctx.setLines(ctx.lines); } }, '＋')) },
+        ctx.lines.splice(last + 1, 0, { days: 1, _g: l._g, employee_id: l.employee_id, rate: l.rate, advance: 0 }); ctx.setLines(ctx.lines); } }, '＋')) },
       { k: 'days', l: 'أيام أساسي', t: 'number', w: '75px', step: '0.25', blankZero: true }, { k: 'ot_days', l: 'أيام سهرات', t: 'number', w: '75px', step: '0.25', blankZero: true },
       { k: 'rate', l: 'اليومية', t: 'number', w: '120px', minW: '120px', merge: true, readonly: true, onChange: (v, l, ctx) => { grpOf(ctx, l).forEach((x) => { x.rate = v; }); } },
       { l: 'قيمة الأساسي', calc: (l) => lbBasic(l), fmt: (v) => fmt(v), w: '90px' }, { l: 'قيمة السهرات', calc: (l) => lbOt(l), fmt: (v) => fmt(v), w: '90px' },
@@ -156,11 +156,9 @@ export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, pri
       { k: 'advance', l: 'سلفة المدة', t: 'number', w: '100px', minW: '100px', blankZero: true, merge: true, readonly: true },
       { l: 'الإجمالي', calc: (l, ctx) => grpGross(l, ctx), fmt: (v) => fmt(v), w: '100px', merge: true }, { l: 'السلف', calc: (l, ctx) => grpAdv(l, ctx), fmt: (v) => fmt(v), w: '100px', merge: true },
       { l: 'صافي المنصرف', calc: (l, ctx) => grpNet(l, ctx), fmt: (v) => fmt(v, 0), w: '100px', merge: true },
-      { k: 'project_id', l: 'المشروع (اختياري)', t: 'fk', ref: 'projects', combo: true, w: '15%', onChange: (v, l, ctx) => { const it = byId('project_items', l.item_id); if (it && it.project_id !== v) { l.item_id = null; ctx.setLines(ctx.lines); } } },
-      { k: 'item_id', l: 'البند', t: 'fk', ref: 'project_items', combo: true, w: '15%', filter: (x, l) => !l.project_id || x.project_id === l.project_id },
       { k: 'stage_id', l: 'المرحلة', t: 'fk', ref: 'stages', filter: leafStage, w: '240px', minW: '240px' }] },
     extraTitle: 'ملخص حسب المرحلة', extraLive: true, extra: (ctx) => (ctx.lines.some((l) => l.employee_id) ? stageTable(ctx.lines) : null),
-    totals: (ctx) => [['إجمالي أيام الأساسي', fq(total(ctx.lines, (l) => l.days))], ['إجمالي أيام السهرات', fq(total(ctx.lines, (l) => l.ot_days))], ['إجمالي الأجور', fmt(total(ctx.lines, (l) => lbBasic(l) + lbOt(l)))], ['صافي المنصرف', fmt(sumNets(ctx.lines), 0), 'ok']],
+    totals: (ctx) => [['إجمالي أيام الأساسي', fq(total(ctx.lines, (l) => l.days))], ['إجمالي أيام السهرات', fq(total(ctx.lines, (l) => l.ot_days))], ['إجمالي الأجور', fmt(total(ctx.lines, (l) => lbBasic(l) + lbOt(l)))], ['إجمالي سلفة المدة', fmt(total(ctx.lines, (l) => l.advance))], ['صافي المنصرف', fmt(sumNets(ctx.lines), 0), 'ok']],
   },
 });
 
