@@ -22,6 +22,7 @@ await line({ date: '2026-09-05', source_type: 'issue', cost_type: 'material', st
 await line({ date: '2026-09-06', source_type: 'issue', cost_type: 'material', stage_id: st['القوالب'], material_id: poly, qty: 30, amount: 3000, project_id: p1 });
 await line({ date: '2026-09-06', source_type: 'issue', cost_type: 'material', stage_id: st['القوالب'], material_id: poly, qty: 10, amount: 1000, project_id: p2 });
 await line({ date: '2026-09-07', source_type: 'labor', cost_type: 'labor', stage_id: pcast, qty: 1, amount: 2000, project_id: p1 });
+await line({ date: '2026-09-08', source_type: 'labor', cost_type: 'labor', stage_id: st['القوالب'], qty: 1, amount: 4000, project_id: p2 });   // V2: قوالب مشروع2 بقت 5000 مقابل 3000 لمشروع1 — الأنصبة بنسبة التكلفة مش البوليستر
 // تكلفة جيلي كوت: 1000 أصناف + 500 أجور
 await line({ date: '2026-09-10', source_type: 'issue', cost_type: 'material', stage_id: gel, qty: 5, amount: 1000, project_id: p1 });
 await line({ date: '2026-09-11', source_type: 'labor', cost_type: 'labor', stage_id: gel, qty: 1, amount: 500, project_id: p1 });
@@ -38,7 +39,7 @@ ok(!pre.stage_ids.cast.includes(gel) && pre.stage_ids.cast.includes(pcast) && pr
 near(pre.gel.total, 1800, 'تكلفة جيلي كوت شاملة غير المباشر');
 near(pre.gel.targets.reduce((t, x) => t + x.amount, 0), 1800, 'مجموع الأنصبة = تكلفة المرحلة');
 const tCast = pre.gel.targets.find((t) => t.kind === 'cast'), tM1 = pre.gel.targets.find((t) => t.project_id === p1), tM2 = pre.gel.targets.find((t) => t.project_id === p2);
-near(tCast.amount, 1080, 'نصيب صب/تشطيب 60%'); near(tM1.amount, 540, 'قوالب مشروع1 30%'); near(tM2.amount, 180, 'قوالب مشروع2 10%');
+near(tCast.amount, 1080, 'نصيب صب/تشطيب 60%'); near(tM1.amount, 270, 'قوالب مشروع1: 720 × 3000/8000 (بنسبة تكلفة القوالب)'); near(tM2.amount, 450, 'قوالب مشروع2: 720 × 5000/8000');
 near(pre.cast.total, 6000 + 2000 + 1080, 'معاينة: تكلفة الصب شاملة النصيب'); ok(pre.cast.preview === true, 'علامة معاينة');
 near(pre.gel.block.total, 0, 'معاينة: المرحلة بتتصفّر');
 
@@ -46,10 +47,10 @@ await savePeriod({ month: '2026-09', kind: 'GRP', spread_rate: 2 }, { id: 1 });
 const ap = await approvePeriod('2026-09', 0, { id: 1 }, 'GRP');
 ok(ap.status === 'approved', 'اتعتمد');
 near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND substr(date,1,7)='2026-09'`, gel), 0, 'تكلفة جيلي كوت اتصفّرت');
-near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND project_id=? AND source_type='gelcoat_alloc'`, st['القوالب'], p1), 540, 'سطر القوالب مشروع1');
-near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND project_id=? AND source_type='gelcoat_alloc'`, st['القوالب'], p2), 180, 'سطر القوالب مشروع2');
+near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND project_id=? AND source_type='gelcoat_alloc'`, st['القوالب'], p1), 270, 'سطر القوالب مشروع1');
+near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND project_id=? AND source_type='gelcoat_alloc'`, st['القوالب'], p2), 450, 'سطر القوالب مشروع2');
 near(ap.cast.total, 9080, 'الصب المعتمد شامل النصيب بدون عدّ مرتين');
-near(await val(`SELECT SUM(amount) FROM cost_lines WHERE substr(date,1,7)='2026-09' AND cost_class<>'transfer'`), 6000 + 3000 + 1000 + 2000 + 1800, 'إجمالي تكلفة الشهر ثابت (نقل بس)');
+near(await val(`SELECT SUM(amount) FROM cost_lines WHERE substr(date,1,7)='2026-09' AND cost_class<>'transfer'`), 6000 + 3000 + 1000 + 4000 + 2000 + 1800, 'إجمالي تكلفة الشهر ثابت (نقل بس)');
 ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 1, 'اتعمل قيد نقل واحد');
 near(await val(`SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1800, 'القيد متوازن بقيمة 1500 مدين');
 near(await val(`SELECT SUM(credit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1800, 'القيد 1800 دائن');
