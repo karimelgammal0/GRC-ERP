@@ -72,12 +72,12 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
       { k: 'src', l: srcLabel || 'من/إلى', text: (r) => [r.treasury_name, r.custodian_name && `عهدة ${r.custodian_name}`].filter(Boolean).join(' / ') }, amountCol, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
     listFoot: (c, rows) => (c.k === 'amount' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.amount)) : c.k === 'no' ? 'الإجمالي' : ''),
     editor: {
-      cols: 3, rebuildOn: ['kind', 'pay_method', 'src_kind'], defaults: () => ({ kind: newKind || kinds[0], amount: null, treasury_id: (L.treasuries.find((x) => x.active !== 0 && (!['disbursement', 'collection'].includes(newKind || kinds[0]) || x.type !== 'bank')) || {}).id }),
+      cols: 3, rebuildOn: ['kind', 'pay_method', 'src_kind', 'from_group', 'to_group'], defaults: () => ({ kind: newKind || kinds[0], amount: null, treasury_id: (L.treasuries.find((x) => x.active !== 0 && (!['disbursement', 'collection'].includes(newKind || kinds[0]) || x.type !== 'bank')) || {}).id }),
       ...(unified ? { lines: { ...disbLines, title: 'الأسطر', show: (hd) => hd.kind === 'disbursement' || hd.kind === 'collection', cols: (ctx) => (ctx.header.kind === 'collection' ? collLines : disbLines).cols } } : newKind === 'disbursement' ? { lines: disbLines } : newKind === 'collection' ? { lines: collLines } : {}),
       header: (ctx) => {
         const k = ctx.header.kind; if (k === 'disbursement' || k === 'collection') return disbursementHeader(ctx); const f = [dateF];
-        if (unified) { if (TRANSFER_KINDS.includes(k)) f.push({ k: 'kind', l: 'نوع التحويل', t: 'select', options: TRANSFER_KINDS.map((x) => [x, META.voucher_kinds[x]]), req: 1 }); }
-        else if (multi || (newKind && k !== newKind)) f.push({ k: 'kind', l: 'نوع السند', t: 'select', options: kindOpts(), lockOnEdit: true, req: 1 });
+        if (unified && TRANSFER_KINDS.includes(k)) return transferHeader(ctx, dateF);   // «من» و«إلى» (خزن / بنوك / عهد) بدل نوع التحويل — النوع بيتحدد تلقائياً
+        if (multi || (newKind && k !== newKind)) f.push({ k: 'kind', l: 'نوع السند', t: 'select', options: kindOpts(), lockOnEdit: true, req: 1 });
         if (k === 'supplier_payment') f.push({ k: 'supplier_id', l: 'المورد', t: 'fk', ref: 'suppliers', combo: true, req: 1, lockOnEdit: true, onChange: () => loadInvoices(ctx) }, ...payFields(ctx));
         if (k === 'expense') f.push({ k: 'category_id', l: 'فئة المصروف', t: 'fk', ref: 'expense_categories', req: 1 }, ...srcFields(ctx),
           { k: 'project_id', l: 'المشروع (إجباري للمصروف المباشر)', t: 'fk', ref: 'projects', combo: true, onChange: (v, c) => { const it = byId('project_items', c.header.item_id); if (it && it.project_id !== v) c.setHeader('item_id', null); } },
@@ -100,6 +100,7 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
         await loadInvoices(ctx); await loadWages(ctx);
       },
       prepare: (p, ctx) => {
+        if (unified && TRANSFER_KINDS.includes(p.kind)) return transferPrepare(p);
         if (p.kind === 'disbursement' || p.kind === 'collection') { if (p.src_kind === 'custody') p.treasury_id = null; else p.custodian_id = null; return; }
         if (p.kind === 'supplier_payment' && p.pay_method === 'bank') { p.treasury_id = p.bank_id || null; p.custodian_id = null; }
         p.allocations = Object.entries(ctx.alloc || {}).filter(([, a]) => a > 0).map(([invoice_id, amount]) => ({ invoice_id: Number(invoice_id), amount }));
@@ -107,6 +108,37 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
       },
     },
   });
+}
+// ---------- تحويل: من (خزن / بنوك / عهد) ← إلى (نفس الاختيارات)، وكل اختيار بيفتح حقل بالفرعي بتاعه ----------
+const TGROUPS = [['treasury', 'الخزن'], ['bank', 'البنوك'], ['custody', 'العهد']];
+const GROUP_REF = { treasury: { ref: 'treasuries', l: 'الخزينة', filter: (x) => x.type !== 'bank' }, bank: { ref: 'treasuries', l: 'البنك', filter: (x) => x.type === 'bank' }, custody: { ref: 'custodians', l: 'صاحب العهدة' } };
+const groupOfTreasury = (id) => (L.treasuries.find((x) => x.id === Number(id))?.type === 'bank' ? 'bank' : 'treasury');
+/** السند القديم (تحويل / صرف عهدة / رد عهدة) بيتعرض بنفس الشكل: من ← إلى */
+function deriveTransfer(hd) {
+  if (hd.from_group !== undefined || hd.to_group !== undefined) return;
+  if (hd.kind === 'custody_issue') Object.assign(hd, { from_group: hd.treasury_id ? groupOfTreasury(hd.treasury_id) : undefined, from_id: hd.treasury_id || null, to_group: 'custody', to_id: hd.custodian_id || null });
+  else if (hd.kind === 'custody_return') Object.assign(hd, { from_group: 'custody', from_id: hd.custodian_id || null, to_group: hd.treasury_id ? groupOfTreasury(hd.treasury_id) : undefined, to_id: hd.treasury_id || null });
+  else if (hd.kind === 'transfer' && hd.treasury_id && hd.to_treasury_id) Object.assign(hd, { from_group: groupOfTreasury(hd.treasury_id), from_id: hd.treasury_id, to_group: groupOfTreasury(hd.to_treasury_id), to_id: hd.to_treasury_id });
+  else Object.assign(hd, { from_group: null, from_id: null, to_group: null, to_id: null });
+}
+function transferHeader(ctx, dateF) {
+  const hd = ctx.header; deriveTransfer(hd);
+  const side = (pfx, lab) => {
+    const g = hd[pfx + '_group']; const out = [{ k: pfx + '_group', l: lab, t: 'select', options: [['', 'اختر'], ...TGROUPS], req: 1, onChange: (v, c) => { c.header[pfx + '_id'] = null; } }];
+    if (g && GROUP_REF[g]) out.push({ k: pfx + '_id', l: GROUP_REF[g].l, t: 'fk', ref: GROUP_REF[g].ref, blankIfEmpty: true, ...(GROUP_REF[g].filter ? { filter: GROUP_REF[g].filter } : {}), req: 1 });
+    return out;
+  };
+  return [dateF, ...side('from', 'من'), ...side('to', 'إلى'), { k: 'amount', l: 'المبلغ', t: 'number', req: 1 }, { k: 'ref_no', l: 'رقم مرجعي', t: 'text' }, { k: 'description', l: 'البيان', t: 'text', wide: true }];
+}
+/** تحديد نوع السند تلقائياً من «من» و«إلى»: خزينة/بنك ← خزينة/بنك = تحويل، ← عهدة = صرف عهدة، عهدة ← خزينة/بنك = رد عهدة */
+function transferPrepare(p) {
+  if (!p.from_group || !p.from_id) throw new Error('اختر «من» (خزينة أو بنك أو عهدة) ثم الاسم');
+  if (!p.to_group || !p.to_id) throw new Error('اختر «إلى» (خزينة أو بنك أو عهدة) ثم الاسم');
+  const fc = p.from_group === 'custody', tc = p.to_group === 'custody';
+  if (fc && tc) throw new Error('التحويل من عهدة إلى عهدة غير مدعوم — رُدّ العهدة للخزينة ثم اصرفها للعهدة التانية');
+  if (!fc && !tc) Object.assign(p, { kind: 'transfer', treasury_id: Number(p.from_id), to_treasury_id: Number(p.to_id), custodian_id: null });
+  else if (tc) Object.assign(p, { kind: 'custody_issue', treasury_id: Number(p.from_id), custodian_id: Number(p.to_id), to_treasury_id: null });
+  else Object.assign(p, { kind: 'custody_return', treasury_id: Number(p.to_id), custodian_id: Number(p.from_id), to_treasury_id: null });
 }
 async function loadInvoices(ctx) {
   const s = ctx.header.supplier_id; if (ctx.header.kind !== 'supplier_payment') return;
