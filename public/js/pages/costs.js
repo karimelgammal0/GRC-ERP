@@ -200,15 +200,11 @@ export async function projectsCostPage(root, params = {}) {
 }
 
 // ---------- توزيع التكاليف غير المباشرة (شهري) — قبل اعتماد سعر المتر ----------
-export async function allocPage(root, params = {}) {
-  const host = h('div');
-  const fb = filterBar([{ k: 'month', l: 'الشهر', t: 'month', req: 1 }], async (v) => { await load(v.month || curMonth()); }, { month: params.month || curMonth() });
-  const load = async (month) => {
-    const a = await GET('/costs/alloc', { month }); const approved = a.status === 'approved';
-    const reload = () => load(month);
-    host.replaceChildren(
-      h('div.row', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '8px 0' } }, approved ? badge(`معتمد ${a.approved_at || ''}`, 'ok') : badge(a.status === 'new' ? 'لم يُعتمد بعد' : 'مسودة', 'warn')),
-      h('div.note', 'آخر الشهر: التكاليف غير المباشرة (أجور غير مباشرة + مصروفات التشغيل غير المباشرة + مواد التشغيل) بتتجمّع هنا مجمّع واحد. مابتتوزعش على المراحل: بتتحمّل على المشروعات عند اعتماد تكلفة كل مشروع بنسبة إجمالي تكلفته (أمتاره × سعر النوع + قوالبه)، وبعدين على بنوده بنسبة تكلفة البند. لازم يتعتمد قبل اعتماد سعر المتر. (الشاشة للمعاينة — الاعتماد من «اعتماد الشهر».)'),
+/** تفاصيل مجمّع التكاليف غير المباشرة (بتتعرض جوه «اعتماد الشهر») */
+function allocDetails(a) {
+  const approved = a.status === 'approved';
+  return h('details.alloc-details', h('summary', 'تفاصيل التكاليف غير المباشرة ' + (a.total ? `(${fmt(a.total)})` : '')),
+    h('div.note', 'المجمّع (أجور غير مباشرة + مصروفات تشغيل غير مباشرة + مواد تشغيل) مابيتوزعش على المراحل: بيتحمّل على المشروعات عند اعتماد تكلفة كل مشروع بنسبة إجمالي تكلفته (أمتاره × سعر النوع + قوالبه)، وبعدين على بنوده بنسبة تكلفة البند.'),
       ...(a.problems || []).map((p) => h('div.note.bad', '⚠ ' + p)),
       approved && a.drift !== null && a.drift !== undefined ? h('div.note.bad', `تنبيه: التكاليف غير المباشرة اتغيّرت بعد الاعتماد (الحالي ${fmt(a.drift)} مقابل المعتمد ${fmt(a.total)}) — أعد فتح التوزيع لو عايز تحدّثه.`) : null,
       h('div.kpis', kpi('إجمالي غير المباشر الموزَّع', fmt(a.total)), kpi('عدد البنود', String((a.pool || []).length))),
@@ -216,11 +212,8 @@ export async function allocPage(root, params = {}) {
         cols: [{ k: 'name', l: 'البند' }, { k: 'account_id', l: 'الحساب', render: (r) => nameOf('accounts', r.account_id), text: (r) => nameOf('accounts', r.account_id) }, { k: 'amount', l: 'المبلغ', num: true, fmt: (v) => fmt(v) }],
         foot: (c) => (c.k === 'name' ? 'الإجمالي' : c.k === 'amount' ? fmt(a.total) : '') })),
       (a.reclass || []).length ? card('المواد المضافة للخلطة (محسوبة بالمعيار وبتتخصم من مواد التشغيل غير المباشر)', table({ name: 'نقل-GRG', search: false, compact: true, rows: a.reclass,
-        cols: [{ k: 'kind', l: 'النوع' }, { k: 'name', l: 'الصنف' }, { k: 'to_stage_id', l: 'إلى مرحلة', render: (r) => nameOf('stages', r.to_stage_id), text: (r) => nameOf('stages', r.to_stage_id) }, { k: 'qty', l: 'الكمية', num: true, fmt: (v) => fq(v) }, { k: 'amount', l: 'القيمة', num: true, fmt: (v) => fmt(v) }] })) : null,
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '14px 0' } },
-        null));
-  };
-  root.replaceChildren(pageHead('توزيع التكاليف غير المباشرة'), fb, host); fb.run();
+        cols: [{ k: 'kind', l: 'النوع' }, { k: 'name', l: 'الصنف' }, { k: 'to_stage_id', l: 'إلى مرحلة', render: (r) => nameOf('stages', r.to_stage_id), text: (r) => nameOf('stages', r.to_stage_id) }, { k: 'qty', l: 'الكمية', num: true, fmt: (v) => fq(v) }, { k: 'amount', l: 'القيمة', num: true, fmt: (v) => fmt(v) }] })) : null
+  );
 }
 
 // ---------- مراقبة التكاليف: عرض ومقارنة فقط (مالهاش أي أثر على التكلفة) ----------
@@ -287,6 +280,7 @@ export async function monthClosePage(root, params = {}) {
   });
   const load = async (month) => {
     const s = await GET('/costs/month', { month }); const reload = () => load(month);
+    const alloc = s.alloc.needed ? await GET('/costs/alloc', { month }).catch(() => null) : null;
     const st = STATE[s.state];
     host.replaceChildren(
       h('div.row', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '8px 0' } }, badge(st[0], st[1])),
@@ -297,6 +291,7 @@ export async function monthClosePage(root, params = {}) {
           ...s.kinds.map((k) => ({ step: `سعر المتر — ${k.kind}`, st: k.status, detail: `${fq(k.meters)} م² مسجّل — الفرد ${k.spread ? fq(k.spread) : 'لم يُدخل'}` })),
           ...s.projects.map((p) => ({ step: `تكلفة مشروع ${p.project_name}`, st: p.status, detail: `${fq(p.meters)} م²${p.total ? ' — ' + fmt(p.total) : ''}` }))],
         cols: [{ k: 'step', l: 'الخطوة', render: (r) => h('b', r.step) }, { k: 'st', l: 'الحالة', render: (r) => (r.st === 'na' ? badge('غير مطلوب', '') : badge(...(STEP[r.st] || STEP.new))), text: (r) => (STEP[r.st] || ['—'])[0] }, { k: 'detail', l: 'تفاصيل' }] })),
+      alloc ? card('التكاليف غير المباشرة', allocDetails(alloc)) : null,
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '14px 0' } },
         s.state !== 'closed' && can('costs.month-close.approve') ? h('button.btn.primary', { disabled: !!s.problems.length, onclick: guard(async () => { if (!(await askRecorded(month))) return; await POST('/costs/month/approve', { month, all_recorded: true }); toast('تم اعتماد الشهر'); await reload(); }) }, '✔ اعتماد الشهر') : null,
         s.state !== 'open' && can('costs.month-close.reopen') ? h('button.btn.danger', { onclick: guard(async () => { if (await confirmBox('إعادة فتح الشهر بتلغي اعتماد التكلفة بالكامل (قيود وحركات مخزن التام) — مش هتنفع لو في تسليمات مبنية عليها.', 'إعادة فتح', true)) { await POST('/costs/month/reopen', { month }); toast('اتفتح'); await reload(); } }) }, 'إعادة فتح الشهر') : null));

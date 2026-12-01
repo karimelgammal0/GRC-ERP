@@ -18,7 +18,7 @@ export function costsRouter() {
     await audit(req.user, 'save', 'unit_cost_period', null, { month: s.month, kind: s.kind, project_id: s.project_id, spread_rate: s.inputs.spread_rate }); res.json(s);
   });
   // ---- توزيع التكاليف غير المباشرة (شهري) ----
-  r.get('/alloc', async (req, res) => { need(req.user, 'costs.alloc'); res.json(await getAlloc(String(req.query.month || ''))); });
+  r.get('/alloc', async (req, res) => { need(req.user, 'costs.month-close'); res.json(await getAlloc(String(req.query.month || ''))); });
   // ---- تكلفة المنتج التام لكل مشروع وشهر ----
   r.get('/runs', async (req, res) => { need(req.user, 'costs.projects-cost'); res.json(await P3.monthOverview(String(req.query.month || ''))); });
   r.get('/run', async (req, res) => { need(req.user, 'costs.projects-cost'); res.json(await P3.getRun(String(req.query.month || ''), Number(req.query.project_id))); });
