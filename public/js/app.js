@@ -85,7 +85,7 @@ function shell() {
     const onMenuRoot = cur.mod === 'dashboard' || (cur.mod === 'menu' && TABS.some((t) => t[0] === cur.page));
     const pageTitle = cur.mod === 'menu' ? (cur.page === 'more' ? 'المزيد' : g?.title) : (g?.items.find((i) => i[0] === cur.page)?.[1] || g?.title);
     mbar.replaceChildren(
-      onMenuRoot ? h('span.mb-logo', 'GRC') : h('button.mb-back', { onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/menu/' + (g?.id || 'more'))) }, '›'),
+      onMenuRoot ? h('span.mb-logo', META.settings?.company_logo ? h('img', { src: META.settings.company_logo, alt: 'GRC' }) : 'GRC') : h('button.mb-back', { onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/menu/' + (g?.id || 'more'))) }, '›'),
       h('div.mb-title', pageTitle || 'سيف لصناعة مواد البناء'));
     tabbar.replaceChildren(...TABS.filter(([id]) => id === 'more' || NAV.some((x) => x.id === id && groupOk(x))).map(([id, ico, t, href]) => h('a' + (id === tabId ? '.on' : ''), { href }, h('span.t-ico', ico), t)));
   };

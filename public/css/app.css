@@ -370,3 +370,5 @@ option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
   .filters.collapsed > :not(.filter-toggle) { display: none !important; }
   .filters.collapsed { padding-block: 8px; }
 }
+
+@media (max-width: 900px) { .mb-logo:has(img) { padding: 3px 8px; display: inline-flex; align-items: center; } .mb-logo img { height: 34px; width: auto; max-width: 120px; display: block; } }
