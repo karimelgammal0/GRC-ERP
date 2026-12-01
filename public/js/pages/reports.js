@@ -1,4 +1,4 @@
-import { h, GET, L, META, can, fmt, fq, today, monthStart, yearStart, table, filterBar, pageHead, card, kpi, badge, modal, nameOf, labelOf, CLASS_OPTS } from '../core.js';
+import { h, GET, L, META, can, fmt, fq, today, yearStart, table, filterBar, pageHead, card, kpi, badge, modal, nameOf, labelOf, CLASS_OPTS } from '../core.js';
 import { barChart, donutChart, chartCard, chartsGrid } from '../charts.js';
 
 const CT = [['', 'الكل'], ['material', 'أصناف'], ['labor', 'عمالة'], ['expense', 'مصروفات']];
@@ -86,7 +86,7 @@ function pivotPage({ title, row, col, rowRef, colRef, rowLbl, extra = [], note }
           chartCard(`أعلى ${rowLbl} تكلفة${stacked ? ' (مقسمة حسب ' + (col === 'stage' ? 'المرحلة' : 'العمود') + ')' : ''}`, barChart(rowItems))),
         table({ name: title, cols, rows: d.rows, foot }), h('div.hint', 'اضغط على أي رقم لعرض الحركات اللي كوّنته.'));
     };
-    const fb = fbar([...COSTF, ...extra], run, { from: monthStart(), scope: 'manufacturing', project_id: params.project_id ? Number(params.project_id) : null });
+    const fb = fbar([...COSTF, ...extra], run, { from: params.from ?? yearStart(), scope: 'manufacturing', project_id: params.project_id ? Number(params.project_id) : null, ...(params.stage_id ? { stage_id: Number(params.stage_id) } : {}) });
     root.replaceChildren(...rhead(title), note ? h('div.note', note) : null, fb, host); fb.run();
   };
 }
@@ -95,7 +95,7 @@ export const stageProjectPage = pivotPage({ title: 'تكلفة المراحل ع
 export const projectAnalysisPage = async (root, params) => {
   const wrap = h('div'); let pid = params.project_id ? Number(params.project_id) : null;
   const inner = pivotPage({ title: 'تحليل مشروع (بند × مرحلة)', row: 'item', col: 'stage', rowRef: 'project_items', colRef: 'stages', rowLbl: 'البند', extra: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true, req: 1 }], note: 'اختر المشروع لعرض تكلفة كل بند داخله موزعة على المراحل. السطور «غير محدد» هي تكلفة غير مربوطة ببند.' });
-  await inner(root, { project_id: pid });
+  await inner(root, { project_id: pid, from: params.from });
 };
 export const materialUsagePage = pivotPage({ title: 'استهلاك الأصناف', row: 'material', col: 'stage', rowRef: 'materials', colRef: 'stages', rowLbl: 'الصنف', extra: [{ k: 'project_id', l: 'مشروع', t: 'fk', ref: 'projects', combo: true }] });
 
@@ -105,7 +105,7 @@ export async function costDetailPage(root) {
     async (v) => { const rows = await GET('/reports/cost-lines', v); const TY = { material: 'أصناف', labor: 'عمالة', expense: 'مصروفات' };
       host.replaceChildren(h('div.kpis', kpi('إجمالي التكلفة', fmt(rows.reduce((s, r) => s + r.amount, 0))), kpi('عدد السطور', String(rows.length))),
         chartsGrid(chartCard('توزيع التكلفة حسب النوع', donutChart(sumBy(rows, (r) => TY[r.cost_type] || r.cost_type))), chartCard('التكلفة حسب المرحلة', barChart(sumBy(rows, (r) => r.stage_name || 'غير محدد')))),
-        costTable(rows)); }, { from: monthStart(), scope: 'manufacturing' });
+        costTable(rows)); }, { from: yearStart(), scope: 'manufacturing' });
   root.replaceChildren(...rhead('تفاصيل التكاليف'), fb, host); fb.run();
 }
 // تكاليف المصنع: كل التكاليف (بدون التحويلات للمواقع) مصنفة مباشرة / غير مباشرة / إدارية، شهرياً أو حسب نوع التكلفة
@@ -166,7 +166,7 @@ export async function factoryCostPage(root) {
   };
   const fb = fbar([{ k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }, { k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }, { k: 'stage_id', l: 'المرحلة', t: 'fk', ref: 'stages' },
     { k: 'by', l: 'العرض', t: 'select', options: [['detail', 'مفصل: مشروع × مرحلة × تصنيف'], ['month', 'ملخص: التصنيف × الشهر'], ['type', 'ملخص: التصنيف × نوع التكلفة']] }],
-  async (v) => { const by = v.by || 'detail'; await (by === 'detail' ? detail(v) : summary(v, by)); const pc = await projectCard(v); (host.querySelector('.chart-grid') || host.querySelector('.kpis'))?.after(pc); }, { from: monthStart(), by: 'detail' });
+  async (v) => { const by = v.by || 'detail'; await (by === 'detail' ? detail(v) : summary(v, by)); const pc = await projectCard(v); (host.querySelector('.chart-grid') || host.querySelector('.kpis'))?.after(pc); }, { from: yearStart(), by: 'detail' });
   root.replaceChildren(...rhead('تكاليف المصنع'), fb, host); fb.run();
 }
 function groupReport(title, endpoint, groups, cols, extraFilters = []) {
@@ -175,7 +175,7 @@ function groupReport(title, endpoint, groups, cols, extraFilters = []) {
     const fb = fbar([{ k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }, { k: 'group', l: 'تجميع حسب', t: 'select', options: groups }, ...extraFilters],
       async (v) => { const rows = await GET(endpoint, v); const nm = (r) => (v.group === 'class' ? labelOf(CLASS_OPTS, r.name).split(' (')[0] : r.name);
       const items = sumBy(rows, nm, (r) => r.amount);
-      host.replaceChildren(h('div.kpis', kpi('الإجمالي', fmt(rows.reduce((s, r) => s + r.amount, 0)))), chartsGrid(chartCard('أعلى البنود', barChart(items)), chartCard('نسبة كل بند من الإجمالي', donutChart(items))), table({ name: title, rows, cols, foot: (c) => (c.k === 'amount' ? fmt(rows.reduce((s, r) => s + r.amount, 0)) : c.k === 'name' ? 'الإجمالي' : '') })); }, { from: monthStart() });
+      host.replaceChildren(h('div.kpis', kpi('الإجمالي', fmt(rows.reduce((s, r) => s + r.amount, 0)))), chartsGrid(chartCard('أعلى البنود', barChart(items)), chartCard('نسبة كل بند من الإجمالي', donutChart(items))), table({ name: title, rows, cols, foot: (c) => (c.k === 'amount' ? fmt(rows.reduce((s, r) => s + r.amount, 0)) : c.k === 'name' ? 'الإجمالي' : '') })); }, { from: yearStart() });
     root.replaceChildren(...rhead(title), fb, host); fb.run();
   };
 }
@@ -192,7 +192,7 @@ export async function trialBalancePage(root) {
       table({ name: 'ميزان المراجعة', compact: true, rows: d.rows, onRow: (r) => { location.hash = `#/reports/ledger?account_id=${r.id}&from=${v.from || ''}&to=${v.to || ''}`; }, cols: [
         { k: 'code', l: 'الكود', render: (r) => h('span', { style: { fontWeight: r.postable ? 400 : 700 } }, r.code) }, { k: 'name', l: 'الحساب', render: (r) => h('span', { style: { fontWeight: r.postable ? 400 : 700 } }, r.name) },
         { k: 'opening', l: 'رصيد أول', num: true, fmt: (n) => fmt(n) }, { k: 'debit', l: 'مدين', num: true, fmt: (n) => fmt(n) }, { k: 'credit', l: 'دائن', num: true, fmt: (n) => fmt(n) }, { k: 'closing', l: 'الرصيد', num: true, fmt: (n) => fmt(n) }] }));
-  }, { from: monthStart() });
+  }, { from: yearStart() });
   root.replaceChildren(...rhead('ميزان المراجعة'), fb, host); fb.run();
 }
 export async function ledgerPage(root, params) {
@@ -202,7 +202,7 @@ export async function ledgerPage(root, params) {
     const d = await GET('/reports/ledger', v);
     host.replaceChildren(h('div.kpis', kpi('رصيد أول', fmt(d.opening)), kpi('الرصيد الختامي', fmt(d.closing))),
       table({ name: 'كشف حساب أستاذ ' + d.account.name, compact: true, rows: [{ date: v.from || '', description: 'رصيد أول المدة', balance: d.opening }, ...d.rows], cols: [{ k: 'date', l: 'التاريخ' }, { k: 'no', l: 'القيد' }, { k: 'description', l: 'البيان', text: (r) => r.line_desc || r.description }, { k: 'debit', l: 'مدين', num: true, fmt: (n) => (n ? fmt(n) : '') }, { k: 'credit', l: 'دائن', num: true, fmt: (n) => (n ? fmt(n) : '') }, { k: 'balance', l: 'الرصيد', num: true, fmt: (n) => fmt(n) }] }));
-  }, { account_id: params.account_id ? Number(params.account_id) : null, from: params.from || monthStart(), to: params.to || '' });
+  }, { account_id: params.account_id ? Number(params.account_id) : null, from: params.from || yearStart(), to: params.to || '' });
   root.replaceChildren(...rhead('كشف حساب أستاذ'), fb, host); if (params.account_id) fb.run();
 }
 export async function incomePage(root) {
@@ -212,7 +212,7 @@ export async function incomePage(root) {
     const d = await GET('/reports/income-summary', v);
     host.replaceChildren(h('div.kpis', kpi('الإيرادات', fmt(d.total_revenue)), kpi('مجمل الربح', fmt(d.gross_profit), 'الإيراد − تكلفة المبيعات'), kpi('مصروفات التشغيل والإدارة', fmt(d.total_operating_expenses)), kpi('صافي الربح/الخسارة', fmt(d.net), '', d.net < 0 ? 'bad' : '')),
       h('div.grid2', card('الإيرادات', t(d.revenue)), card('تكلفة المبيعات', t(d.cogs))), card('المصروفات الإدارية والتشغيلية (بتتخصم من مجمل الربح)', t(d.operating_expenses)));
-  }, { from: monthStart() });
+  }, { from: yearStart() });
   root.replaceChildren(...rhead('قائمة الدخل'), h('div.note', 'الإيراد وتكلفة المبيعات بيتسجلوا عند إذن التسليم. تكلفة المنتج تحت التشغيل بتفضل أصل لحد ما المنتج يتسلّم، والمصروفات الإدارية بتتخصم من مجمل الربح.'), fb, host); fb.run();
 }
 

@@ -24,7 +24,8 @@ function quickAccessCard() {
   if (head && head.appendChild) { head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.alignItems = 'center'; head.appendChild(btn); } else c.append(btn);
   return c;
 }
-const bars = (rows) => { const mx = Math.max(1, ...rows.map((r) => r.amt)); return h('div', rows.length ? rows.map((r) => h('div.dash-row', h('span', r.name), h('div.bar', h('i', { style: { width: (r.amt / mx * 100) + '%' } })), h('b', { style: { textAlign: 'left' } }, fmt(r.amt)))) : h('div.empty-state', 'لا توجد بيانات بعد')); };
+// href اختياري: اسم المرحلة/المشروع بيبقى رابط لتقرير تفاصيله (كل الفترة عشان الإجمالي يطابق اللي ظاهر في الكارت)
+const bars = (rows, href) => { const mx = Math.max(1, ...rows.map((r) => r.amt)); return h('div', rows.length ? rows.map((r) => h('div.dash-row', (href && href(r)) ? h('a', { href: href(r), title: 'عرض التفاصيل' }, r.name) : h('span', r.name), h('div.bar', h('i', { style: { width: (r.amt / mx * 100) + '%' } })), h('b', { style: { textAlign: 'left' } }, fmt(r.amt)))) : h('div.empty-state', 'لا توجد بيانات بعد')); };
 function lowStockCard(items) {
   let all = false; const host = h('div');
   const row = (x) => { const col = x.pct <= 25 ? 'var(--bad, #dc2626)' : x.pct <= 60 ? 'var(--warn, #d97706)' : 'var(--ok, #16a34a)';
@@ -73,6 +74,6 @@ export async function dashboardPage(root) {
   root.replaceChildren(pageHead('لوحة التحكم'), globalSearch(), quickAccessCard(),
     h('div.kpis', kpi('قيمة المخزون', fmt(d.stock_value), d.low_stock ? `${d.low_stock} صنف تحت الحد الأدنى` : '', d.low_stock ? 'warn' : ''), kpi('مستحق للموردين', fmt(d.ap_total), d.overdue_ap ? `متأخر: ${fmt(d.overdue_ap)}` : '', d.overdue_ap ? 'warn' : ''), kpi('رصيد عهد', fmt(d.custody)),
       kpi(`تكلفة ${d.month}`, fmt((mc.material || 0) + (mc.labor || 0) + (mc.expense || 0)), `أصناف ${fmt(mc.material || 0)} · عمالة ${fmt(mc.labor || 0)} · مصروفات ${fmt(mc.expense || 0)}`)),
-    h('div.grid2', card('التكلفة حسب المرحلة (كل المشاريع)', bars(d.by_stage)), card('أعلى المشروعات تكلفة', bars(d.top_projects))),
+    h('div.grid2', card('التكلفة حسب المرحلة (كل المشاريع)', bars(d.by_stage, (r) => (r.stage_id ? `#/reports/stage-project?stage_id=${r.stage_id}&from=` : null))), card('أعلى المشروعات تكلفة', bars(d.top_projects, (r) => (r.project_id ? `#/reports/project-analysis?project_id=${r.project_id}&from=` : null)))),
     lowStockCard(d.low_items || []));
 }

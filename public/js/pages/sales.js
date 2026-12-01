@@ -1,7 +1,7 @@
 // ============================================================
 //  المرحلة 3: الإنتاج التام ← التسليم للعميل ← المستخلص
 // ============================================================
-import { h, GET, POST, toast, guard, confirmBox, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can } from '../core.js';
+import { h, GET, POST, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const itemOf = (id) => byId('project_items', id);
@@ -12,19 +12,44 @@ const sitesOf = (projectId) => (L.sites || []).filter((x) => x.active !== 0 && p
 const pct = () => Number(META.settings?.profit_pct) || 0;
 
 // ---------------- سجل الإنتاج التام (كميات فقط) ----------------
+// إضافة بند مشروع جديد من شاشة سجل الإنتاج نفسها (نفس تكويد «بنود المشروعات» في الإعدادات بس من غير الخروج من الشاشة)
+const quickAddItem = (ctx) => {
+  const pid = ctx.header.project_id;
+  if (!pid) { toast('اختر المشروع الأول', 'err'); return; }
+  if (!can('settings.project-items.create')) { toast('ليس لديك صلاحية إضافة بنود المشروعات', 'err'); return; }
+  const kinds = (L.finished_types || []).filter((x) => x.active).map((x) => [x.name, x.name]);
+  const fg = formGrid([
+    { k: 'name', l: 'اسم البند', t: 'text', req: 1 },
+    { k: 'unit_id', l: 'الوحدة', t: 'fk', ref: 'units' },
+    { k: 'area_m2', l: 'المتر المسطح للقطعة الواحدة (م²)', t: 'number', req: 1, help: 'مطلوب علشان يتسجّل له إنتاج' },
+    { k: 'kind', l: 'نوع المنتج التام', t: 'select', options: kinds, req: 1 },
+  ], { kind: kinds[0]?.[0] }, 2);
+  modal({ title: `بند جديد — ${nameOf('projects', pid)}`, body: fg.el, buttons: [{ label: 'حفظ وإضافة للسجل', cls: 'primary', onClick: async () => {
+    const v = fg.values();
+    if (!String(v.name || '').trim()) throw new Error('اكتب اسم البند');
+    if (!(Number(v.area_m2) > 0)) throw new Error('حدد المتر المسطح للقطعة (أكبر من صفر)');
+    const created = await POST('/m/project_items', { ...v, project_id: pid });
+    await loadLookups();
+    const blank = ctx.lines.findIndex((l) => !l.item_id); const next = [...ctx.lines];
+    if (blank >= 0) next[blank] = { ...next[blank], item_id: created.id }; else next.push({ item_id: created.id });
+    ctx.setLines(next); toast(`تمت إضافة البند «${created.name}»`);
+  } }] });
+};
 export const productionLogPage = docScreen({ perm: 'production.log', type: 'production_log', title: 'سجل الإنتاج التام', noun: 'سجل إنتاج', newLabel: 'تسجيل إنتاج جديد', nextNoKey: 'production_log',
   note: 'سجّل هنا كميات المنتج التام اللي خلصت في اليوم. القيمة مش بتتحدد هنا — بتتحدد في آخر الشهر من «تكاليف مشروعات» (سعر المتر + قوالب + مباشر + غير مباشر) وبعدها بيدخل مخزن المنتجات التامة. السجل اللي حالته «مسودة» (مثلاً مستورد من شيت متابعة) لسه مش داخل في حسابات الإنتاج لحد ما يُعتمد.',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }],
   statuses: [['draft', 'مسودة']],
   rowActions: (r, reload) => (r.status === 'draft' && can('production.log.approve') ? h('button.btn.sm.primary', { title: 'اعتماد', onclick: guard(async (ev) => { ev.stopPropagation(); if (!(await confirmBox(`اعتماد سجل الإنتاج ${r.no}؟ هيدخل كميات ومرحّل الشهر فوراً.`, 'اعتماد'))) return; await POST(`/doc/production_log/${r.id}/approve`); toast('تم الاعتماد'); reload(); }) }, '✅ اعتماد') : null),
-  print: (doc) => printSheet({ title: 'سجل إنتاج تام', no: doc.no, date: doc.date, meta: [['المشروع', doc.project_name]],
+  print: (doc) => printSheet({ title: 'سجل إنتاج تام', no: doc.no, date: doc.date, meta: [['المشروع', doc.project_name], ...(doc.site_id ? [['الموقع', nameOf('sites', doc.site_id)]] : [])],
     cols: ['البند', 'الوحدة', 'الكمية', 'م² للقطعة', 'الأمتار'], rows: doc.lines.map((l) => [nameOf('project_items', l.item_id), unitOfItem(l.item_id), fq(l.qty), fq(l.area_m2), fq(Number(l.qty) * Number(l.area_m2))]),
     totals: [['إجمالي الأمتار', fq(total(doc.lines, (l) => l.qty * l.area_m2))]], notes: doc.notes, module: 'production', by: doc.created_by_name, sign: ['مسؤول الإنتاج', 'مراقب الجودة', 'مدير المصنع'] }),
-  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'project_name', l: 'المشروع' }, { k: 'n_lines', l: 'عدد البنود', num: true },
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'project_name', l: 'المشروع' }, { k: 'site_name', l: 'الموقع' }, { k: 'n_lines', l: 'عدد البنود', num: true },
     { k: 'qty', l: 'إجمالي القطع', num: true, fmt: (v) => fq(v) }, { k: 'meters', l: 'الأمتار', num: true, fmt: (v) => fq(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   editor: {
-    cols: 3, header: [dateF, prjF, { ...notesF }],
-    onHeader: (k, v, ctx) => { if (k === 'project_id') ctx.setLines([{}]); },
+    cols: 3, rebuildOn: ['project_id'],
+    header: (ctx) => [dateF, prjF, sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, req: 1, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) }, { ...notesF }].filter(Boolean),
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { const ss = sitesOf(v); ctx.header.site_id = ss.length === 1 ? ss[0].id : null; ctx.setLines([{}]); } },
+    tools: [{ label: '＋ بند جديد في المشروع', run: quickAddItem }],
     lines: { blank: () => ({}), cols: [
       { k: 'item_id', l: 'البند', t: 'fk', ref: 'project_items', req: 1, combo: true, w: '40%', filter: (x, l, ctx) => itemsOfPrj(ctx)(x), onChange: (v, l, ctx) => ctx.setLines(ctx.lines) },
       { l: 'الوحدة', calc: (l) => unitOfItem(l.item_id), w: '80px' },

@@ -1,4 +1,4 @@
-import { h, GET, POST, L, META, can, loadLookups, modal, formGrid, fmt, fq, today, monthStart, yearStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, codeName, statusBadge, labelOf, toast, guard, printSheet, leafStage } from '../core.js';
+import { h, GET, POST, L, META, can, loadLookups, modal, formGrid, fmt, fq, today, yearStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, codeName, statusBadge, labelOf, toast, guard, printSheet, leafStage } from '../core.js';
 import { docScreen, dateF, notesF, total, qtyCol, matChange } from '../docs-ui.js';
 
 export const KINDS = [['production', 'صرف إنتاج (مشروع + بند + مرحلة)'], ['site', 'تحويل لموقع'], ['overhead', 'تشغيل غير مباشر (بدون مشروع)']];
@@ -61,7 +61,7 @@ const receivedF = { k: 'received_by_id', l: 'المستلم', t: 'fk', ref: 'emp
 
 // ---------------- إذن صرف (إنتاج / تشغيل غير مباشر) ----------------
 export const issuesPage = docScreen({ perm: 'inventory.issues', lockable: true, print: issuePrint,
-  type: 'stock_issue', nextNoKey: 'stock_issue', title: 'أذون الصرف', noun: 'إذن صرف', newLabel: 'إذن صرف جديد', fixed: { only: 'issues' }, defaultFrom: monthStart, defaultTo: today,
+  type: 'stock_issue', nextNoKey: 'stock_issue', title: 'أذون الصرف', noun: 'إذن صرف', newLabel: 'إذن صرف جديد', fixed: { only: 'issues' }, defaultFrom: yearStart, defaultTo: today,
   note: 'كل صرف من المخزن بيتحدد له: المشروع، والبند والمرحلة بيتحددوا لكل صنف في سطرها (إذن واحد يخدم أكتر من بند ومرحلة) — ومنها بتتجمّع تكلفة كل مشروع وكل مرحلة تلقائياً بالمتوسط المرجح. (تحويل الأصناف لمواقع المشاريع له شاشة منفصلة.)',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }, { k: 'warehouse_id', l: 'المخزن', t: 'fk', ref: 'warehouses' },
     { k: 'stage_id', l: 'المرحلة', t: 'select', get options() { return [['', 'الكل'], ['none', 'بدون مرحلة'], ...(L.stages || []).filter((x) => x.active !== 0).map((x) => [String(x.id), codeName(x)])]; } },
@@ -89,7 +89,7 @@ export const issuesPage = docScreen({ perm: 'inventory.issues', lockable: true, 
 // ---------------- تحويل أصناف لموقع (منفصل عن صرف الإنتاج) ----------------
 export const siteTransfersPage = docScreen({ perm: 'inventory.site-transfers', lockable: true, print: issuePrint,
   type: 'stock_issue', title: 'تحويلات المواقع', noun: 'تحويل لموقع', newButtons: [{ label: 'تحويل صادر', init: { kind: 'site' } }, { label: 'تحويل وارد', init: { kind: 'site_in' } }],
-  nounOf: (hd) => (hd.kind === 'site_in' ? 'تحويل وارد' : 'تحويل صادر'), nextNoKey: (hd) => (hd.kind === 'site_in' ? 'stock_site_in' : 'stock_issue'), fixed: { only: 'site_transfers' }, defaultFrom: monthStart, defaultTo: today,
+  nounOf: (hd) => (hd.kind === 'site_in' ? 'تحويل وارد' : 'تحويل صادر'), nextNoKey: (hd) => (hd.kind === 'site_in' ? 'stock_site_in' : 'stock_issue'), fixed: { only: 'site_transfers' }, defaultFrom: yearStart, defaultTo: today,
   note: 'تحويل صادر: أصناف من المخزن لمشروع. تحويل وارد: استلام أصناف راجعة من مشروع/موقع للمخزن بتكلفة المتوسط (قابلة للتعديل). لو المشروع ليه مواقع مكوّدة في الإعدادات بيظهر حقل الموقع للاختيار منها، ولو مفيهوش مواقع الحقل مبيظهرش.',
   filters: (() => { let fp = null; return [
     { k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true, onChange: (v) => { fp = v; } },
@@ -241,6 +241,6 @@ export async function movesPage(root) {
         return '';
       } }));
   };
-  const fb = filterBar([{ k: 'warehouse_id', l: 'المخزن', t: 'fk', ref: 'warehouses' }, { k: 'material_id', l: 'الصنف', t: 'fk', ref: 'materials', combo: true }, { k: 'direction', l: 'الاتجاه', t: 'select', options: [['', 'الكل'], ['in', 'وارد'], ['out', 'صادر']] }, { k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }], run, { from: monthStart() });
+  const fb = filterBar([{ k: 'warehouse_id', l: 'المخزن', t: 'fk', ref: 'warehouses' }, { k: 'material_id', l: 'الصنف', t: 'fk', ref: 'materials', combo: true }, { k: 'direction', l: 'الاتجاه', t: 'select', options: [['', 'الكل'], ['in', 'وارد'], ['out', 'صادر']] }, { k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }], run, { from: yearStart() });
   root.replaceChildren(pageHead('حركة المخزون'), fb, host); fb.run();
 }

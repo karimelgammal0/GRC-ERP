@@ -337,8 +337,8 @@ export function reportRouter() {
     const treas = await all(`SELECT t.name, COALESCE((SELECT SUM(jl.debit-jl.credit) FROM journal_lines jl WHERE jl.treasury_id=t.id AND jl.account_id=t.account_id),0) balance FROM treasuries t WHERE t.active=1`);
     const custody = await val(`SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines WHERE account_id=?`, await acc('acc_custody'));
     const monthCost = await all(`SELECT cost_type, ROUND(SUM(amount),2) amt FROM cost_lines WHERE substr(date,1,7)=? AND cost_class<>'transfer' GROUP BY cost_type`, month);
-    const byStage = await all(`SELECT COALESCE(st.name,'غير محدد') name, ROUND(SUM(c.amount),2) amt FROM cost_lines c LEFT JOIN stages st ON st.id=c.stage_id WHERE c.cost_class<>'transfer' GROUP BY 1 ORDER BY amt DESC`);
-    const topProjects = await all(`SELECT COALESCE(p.name,'غير محدد') name, ROUND(SUM(c.amount),2) amt FROM cost_lines c LEFT JOIN projects p ON p.id=c.project_id WHERE c.project_id IS NOT NULL AND c.cost_class<>'transfer' GROUP BY 1 ORDER BY amt DESC LIMIT 6`);
+    const byStage = await all(`SELECT st.id stage_id, COALESCE(st.name,'غير محدد') name, ROUND(SUM(c.amount),2) amt FROM cost_lines c LEFT JOIN stages st ON st.id=c.stage_id WHERE c.cost_class<>'transfer' GROUP BY st.id, st.name ORDER BY amt DESC`);
+    const topProjects = await all(`SELECT p.id project_id, COALESCE(p.name,'غير محدد') name, ROUND(SUM(c.amount),2) amt FROM cost_lines c LEFT JOIN projects p ON p.id=c.project_id WHERE c.project_id IS NOT NULL AND c.cost_class<>'transfer' GROUP BY p.id, p.name ORDER BY amt DESC LIMIT 6`);
     const unpaid = await val(`SELECT COALESCE(SUM(total-COALESCE((SELECT SUM(amount) FROM voucher_allocations WHERE invoice_id=i.id),0)),0) FROM purchase_invoices i WHERE payment_type='credit' AND status='posted' AND due_date<?`, new Date().toISOString().slice(0, 10));
     res.json({ stock_value: r2(stock), low_stock: lowN, low_items: lowItems, ap_total: r2(apTotal), overdue_ap: r2(unpaid), treasuries: treas.map((t) => ({ ...t, balance: r2(t.balance) })), custody: r2(custody), month, month_cost: monthCost, by_stage: byStage, top_projects: topProjects });
   });

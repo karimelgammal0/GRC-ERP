@@ -1,4 +1,4 @@
-import { h, GET, POST, PUT, DEL, L, fmt, today, monthStart, yearStart, table, filterBar, pageHead, card, kpi, badge, toast, guard, modal, confirmBox, formGrid, fieldInput, loadLookups, loadMeta, can, META } from '../core.js';
+import { h, GET, POST, PUT, DEL, L, fmt, today, yearStart, table, filterBar, pageHead, card, kpi, badge, toast, guard, modal, confirmBox, formGrid, fieldInput, loadLookups, loadMeta, can, META } from '../core.js';
 
 const TYPES = [['asset', 'أصول'], ['liability', 'خصوم'], ['equity', 'حقوق ملكية'], ['revenue', 'إيرادات'], ['expense', 'مصروفات']];
 const tl = (t) => (TYPES.find(([k]) => k === t) || [])[1] || t;
@@ -49,7 +49,7 @@ export async function journalsPage(root) {
   const host = h('div');
   const run = async (v) => { const rows = await GET('/acc/journals', v); host.replaceChildren(table({ name: 'القيود', compact: true, rows, onRow: (r) => view(r.id),
     cols: [{ k: 'no', l: 'رقم القيد', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'type', l: 'النوع', text: (r) => (r.type === 'manual' ? 'يدوي' : 'تلقائي') }, { k: 'description', l: 'البيان' }, { k: 'total', l: 'القيمة', num: true, fmt: (n) => fmt(n) }] })); };
-  const fb = filterBar([{ k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }, { k: 'type', l: 'النوع', t: 'select', options: [['', 'الكل'], ['manual', 'يدوي'], ['auto', 'تلقائي']] }, { k: 'q', l: 'بحث', t: 'text' }], run, { from: monthStart() });
+  const fb = filterBar([{ k: 'from', l: 'من', t: 'date' }, { k: 'to', l: 'إلى', t: 'date' }, { k: 'type', l: 'النوع', t: 'select', options: [['', 'الكل'], ['manual', 'يدوي'], ['auto', 'تلقائي']] }, { k: 'q', l: 'بحث', t: 'text' }], run, { from: yearStart() });
   const view = guard(async (id) => {
     const e = await GET('/acc/journals/' + id);
     const body = h('div', h('p', `${e.date} — ${e.description || ''}`), table({ search: false, compact: true, name: e.no, rows: e.lines, cols: [{ k: 'account_code', l: 'الحساب', text: (r) => `${r.account_code} ${r.account_name}` }, { k: 'description', l: 'بيان' }, { k: 'debit', l: 'مدين', num: true, fmt: (n) => (n ? fmt(n) : '') }, { k: 'credit', l: 'دائن', num: true, fmt: (n) => (n ? fmt(n) : '') }] }));
