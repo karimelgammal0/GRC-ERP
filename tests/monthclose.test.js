@@ -4,7 +4,8 @@ const { all, get, val, run, insertRow, AppError, initSchema } = await import('..
 await initSchema();
 const { seedAll } = await import('../server/lib/seed.js');
 await seedAll();
-const { savePeriod } = await import('../server/lib/costing.js');
+const { savePeriod, getSheet } = await import('../server/lib/costing.js');
+const { getRun } = await import('../server/lib/phase3.js');
 const { monthState, approveMonth, reopenMonth } = await import('../server/lib/monthclose.js');
 const { setSetting } = await import('../server/lib/core.js');
 const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
@@ -46,6 +47,15 @@ ok(s.state === 'closed', 'الحالة: معتمد ومقفول'); ok(s.alloc.st
 ok(await bal('1222') > 0, 'دخل مخزن التام'); const tb = await get('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines'); ok(Math.abs(Number(tb.d) - Number(tb.c)) < 0.001, 'القيود متوازنة');
 await throws(() => approveMonth('2026-06', U, { all_recorded: true }), /معتمد بالفعل/, 'اعتماد تاني مرفوض');
 
+console.log('▶ فروق الإنتاج (فرق الامتصاص)');
+{
+  const sh = await getSheet('2026-06', 0, 'GRC'); const run1 = await getRun('2026-06', prj);
+  const absorbed = run1.items.reduce((t, i) => t + Number(i.pool || 0), 0); const expected = Math.round((Number(sh.pool_total) - absorbed) * 100) / 100;
+  ok(Math.abs(await bal('5920') - expected) < 0.01, `رصيد فروق الإنتاج = تكلفة المرحلة − المتر المسجّل × السعر (${expected})`);
+  const pv = await get(`SELECT COUNT(*) n, SUM(debit) d, SUM(credit) c FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.source_type='prodvar'`);
+  ok(expected === 0 ? Number(pv.n) === 0 : Number(pv.n) > 0 && Math.abs(Number(pv.d) - Number(pv.c)) < 0.001, 'قيد الفروق متوازن (أو مفيش فرق فمفيش قيد)');
+}
+
 console.log('▶ قفل الشهر بعد الاعتماد');
 await throws(() => saveDoc('production_log', { date: '2026-06-20', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, null, U), /مقفول/, 'منع تسجيل إنتاج في الشهر المعتمد');
 await throws(() => saveDoc('production_log', { date: '2026-06-20', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, pl, U), /مقفول/, 'منع تعديل سجل إنتاج في الشهر المعتمد');
@@ -58,7 +68,7 @@ await voidDoc('production_log', j.id, U);
 
 console.log('▶ إعادة الفتح');
 s = await reopenMonth('2026-06');
-ok(s.state === 'open', 'رجع مفتوح'); ok(Math.abs(await bal('1222')) < 0.001, 'مخزن التام رجع صفر'); ok(s.alloc.status !== 'approved' && s.kinds.every((k) => k.status !== 'approved') && s.projects.every((p) => p.status !== 'approved'), 'كل الخطوات اتلغت');
+ok(s.state === 'open', 'رجع مفتوح'); ok(Math.abs(await bal('1222')) < 0.001, 'مخزن التام رجع صفر'); ok(Math.abs(await bal('5920')) < 0.001, 'قيد فروق الإنتاج اتلغى'); ok(s.alloc.status !== 'approved' && s.kinds.every((k) => k.status !== 'approved') && s.projects.every((p) => p.status !== 'approved'), 'كل الخطوات اتلغت');
 await throws(() => reopenMonth('2026-06'), /غير معتمد/, 'إعادة فتح شهر مفتوح مرفوضة');
 const jj = await saveDoc('production_log', { date: '2026-06-21', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, null, U); ok(!!jj.id, 'بعد إعادة الفتح التسجيل بيرجع يشتغل');
 await voidDoc('production_log', jj.id, U);
