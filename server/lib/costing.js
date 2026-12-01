@@ -6,6 +6,7 @@
 // ============================================================
 import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
 import { getSetting, setSetting } from './core.js';
+import { postJournal, deleteJournals } from './gl.js';
 
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CFG_KEYS = { cast: 'cost_stage_cast', finish: 'cost_stage_finish', mold: 'cost_stage_mold', cement: 'cost_cement_materials', kg: 'cost_cement_kg', basis: 'cost_basis', grg: 'cost_stage_grg', gel: 'cost_stage_gelcoat', adds: 'cost_grg_additives', adds_grp: 'cost_grp_additives' };
@@ -269,17 +270,31 @@ export async function gelPlan(cfg, kind, month, castIds, finishIds) {
 
 /** تنفيذ النقل (عند اعتماد الشهر): تصفير تكلفة جيلي كوت وإضافة الأنصبة للمراحل المستلمة — أسطر تكلفة فقط */
 async function applyGelTransfer(plan, cfg, castIds, month) {
-  await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);
+  await removeGelTransfer(month);
   if (!plan || !(Math.abs(plan.total) > 0.004)) return;
   if (!plan.targets.length) throw new AppError(`لا توجد كميات بوليستر مصروفة للقوالب أو لصب/تشطيب GRP في ${month} — مفيش أساس لتوزيع تكلفة «${plan.name}»`);
   const date = monthEnd(month); const desc = `نقل تكلفة ${plan.name} — توزيع بنسبة البوليستر`;
   const COLS = ['date', 'source_type', 'source_id', 'cost_type', 'cost_class', 'project_id', 'stage_id', 'qty', 'amount', 'description'];
-  const ins = async (o) => await insertRow('cost_lines', { date, source_type: 'gelcoat_alloc', source_id: 0, cost_class: 'direct', qty: 0, description: desc, ...o }, COLS);
+  const jl = [];   // قيد نقل التكلفة: مدين حساب إنتاج تحت التشغيل للمرحلة المستلمة / دائن حساب جيلي كوت — بنفس أبعاد (مشروع/مرحلة) أسطر التكلفة
+  const ins = async (o) => {
+    await insertRow('cost_lines', { date, source_type: 'gelcoat_alloc', source_id: gelSourceId(month), cost_class: 'direct', qty: 0, description: desc, ...o }, COLS);
+    const a = r2(o.amount); if (!a) return;
+    const account_id = await val('SELECT account_id FROM stages WHERE id=?', o.stage_id);
+    if (!account_id) throw new AppError(`المرحلة «${await val('SELECT name FROM stages WHERE id=?', o.stage_id)}» غير مربوطة بحساب إنتاج تحت التشغيل — اربطها من الإعدادات ← المراحل`);
+    jl.push({ account_id, debit: a > 0 ? a : 0, credit: a < 0 ? -a : 0, project_id: o.project_id || null, stage_id: o.stage_id });
+  };
   for (const r of plan.raw) await ins({ cost_type: r.cost_type, project_id: r.pid || null, stage_id: r.stage_id, amount: -r2(num(r.amt)) });
   for (const t of plan.targets) for (const ty of ['material', 'labor', 'expense']) {
     if (Math.abs(t.amounts[ty]) < 0.005) continue;
     await ins({ cost_type: ty, project_id: t.project_id || null, stage_id: t.kind === 'mold' ? cfg.mold_stage_id : castIds[0], amount: t.amounts[ty] });
   }
+  if (jl.length) await postJournal({ date, source_type: 'gelcoat_alloc', source_id: gelSourceId(month), description: desc, lines: jl });
+}
+const gelSourceId = (month) => Number(month.replace('-', ''));
+/** إلغاء نقل جيلي كوت: مسح أسطر التكلفة والقيد */
+async function removeGelTransfer(month) {
+  await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);
+  await deleteJournals('gelcoat_alloc', gelSourceId(month));
 }
 
 /** كمية أساس المتر (أسمنت/بوليستر/جبس حسب النوع) المصروفة للصب في الشهر محوّلة للوحدة المعيارية (أسمنت: شيكارة 50 كجم) */
@@ -391,7 +406,7 @@ export async function reopenPeriod(month, projectId, kind = '') {
   if (!cur || cur.status !== 'approved') throw new AppError('الشهر غير معتمد');
   const used = await get(`SELECT p.name FROM costing_runs r JOIN projects p ON p.id=r.project_id WHERE r.month=? AND r.status='approved' LIMIT 1`, month);
   if (used) throw new AppError(`تكلفة المنتج التام لمشروع «${used.name}» معتمدة على سعر المتر ده — أعد فتحها من «تكاليف مشروعات» أولاً`);
-  if (String(kind).toUpperCase() === 'GRP') await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);   // رجوع تكلفة جيلي كوت لمرحلتها
+  if (String(kind).toUpperCase() === 'GRP') await removeGelTransfer(month);   // رجوع تكلفة جيلي كوت لمرحلتها (أسطر التكلفة + القيد)
   await run(`UPDATE unit_cost_periods SET status='draft', snapshot=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`, cur.id);
   return await getSheet(month, pid, kind);
 }

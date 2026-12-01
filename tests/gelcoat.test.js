@@ -44,9 +44,12 @@ near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? 
 near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND project_id=? AND source_type='gelcoat_alloc'`, st['القوالب'], p2), 150, 'سطر القوالب مشروع2');
 near(ap.cast.total, 6900, 'الصب المعتمد شامل النصيب بدون عدّ مرتين');
 near(await val(`SELECT SUM(amount) FROM cost_lines WHERE substr(date,1,7)='2026-09' AND cost_class<>'transfer'`), 6000 + 3000 + 1000 + 2000 + 1500, 'إجمالي تكلفة الشهر ثابت (نقل بس)');
-ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 0, 'مفيش قيود محاسبية');
+ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 1, 'اتعمل قيد نقل واحد');
+near(await val(`SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1500, 'القيد متوازن بقيمة 1500 مدين');
+near(await val(`SELECT SUM(credit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1500, 'القيد 1500 دائن');
 
 await reopenPeriod('2026-09', 0, 'GRP');
 ok((await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='gelcoat_alloc'`)) === 0, 'إعادة الفتح رجّعت التكلفة لمرحلتها');
+ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 0, 'إعادة الفتح مسحت القيد');
 near(await val(`SELECT SUM(amount) FROM cost_lines WHERE stage_id=?`, gel), 1500, 'جيلي كوت رجعت 1500');
 console.log(`gelcoat: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
