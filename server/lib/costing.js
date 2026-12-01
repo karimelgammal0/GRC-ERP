@@ -5,7 +5,7 @@
 //   مرحلة القوالب بتتحمّل على المشروع مباشرة ومش بتدخل في سعر المتر
 // ============================================================
 import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
-import { getSetting, setSetting } from './core.js';
+import { getSetting, setSetting, acc } from './core.js';
 import { postJournal, deleteJournals } from './gl.js';
 
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -250,8 +250,9 @@ export async function gelPlan(cfg, kind, month, castIds, finishIds) {
   const gel = await gelStageIds(cfg);
   if (!gel.length || String(kind).toUpperCase() !== 'GRP') return null;
   const inG = gel.map(() => '?').join(',');
-  const raw = await all(`SELECT cost_type, stage_id, COALESCE(project_id,0) pid, SUM(amount) amt FROM cost_lines WHERE substr(date,1,7)=? AND stage_id IN (${inG}) AND cost_class<>'transfer' AND source_type<>'gelcoat_alloc'
-    GROUP BY cost_type, stage_id, COALESCE(project_id,0) HAVING ABS(SUM(amount))>0.004`, month, ...gel);
+  // كل تكلفة المرحلة (مباشرة وغير مباشرة) بتتنقل هنا، وبتتستثنى من مجمّع «توزيع التكاليف غير المباشرة» عشان متتحسبش مرتين
+  const raw = await all(`SELECT cost_type, cost_class cls, stage_id, COALESCE(project_id,0) pid, category_id, gl_account_id, SUM(amount) amt FROM cost_lines WHERE substr(date,1,7)=? AND stage_id IN (${inG}) AND cost_class<>'transfer' AND source_type<>'gelcoat_alloc'
+    GROUP BY cost_type, cost_class, stage_id, COALESCE(project_id,0), category_id, gl_account_id HAVING ABS(SUM(amount))>0.004`, month, ...gel);
   const byType = { material: 0, labor: 0, expense: 0 }; for (const r of raw) byType[r.cost_type] = r2(byType[r.cost_type] + num(r.amt));
   const total = r2(byType.material + byType.labor + byType.expense);
   const applied = !!(await get(`SELECT 1 x FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? LIMIT 1`, month));
@@ -274,16 +275,24 @@ async function applyGelTransfer(plan, cfg, castIds, month) {
   if (!plan || !(Math.abs(plan.total) > 0.004)) return;
   if (!plan.targets.length) throw new AppError(`لا توجد كميات بوليستر مصروفة للقوالب أو لصب/تشطيب GRP في ${month} — مفيش أساس لتوزيع تكلفة «${plan.name}»`);
   const date = monthEnd(month); const desc = `نقل تكلفة ${plan.name} — توزيع بنسبة البوليستر`;
-  const COLS = ['date', 'source_type', 'source_id', 'cost_type', 'cost_class', 'project_id', 'stage_id', 'qty', 'amount', 'description'];
+  const COLS = ['date', 'source_type', 'source_id', 'cost_type', 'cost_class', 'project_id', 'stage_id', 'category_id', 'gl_account_id', 'qty', 'amount', 'description'];
+  // التكلفة غير المباشرة ماكانتش على حساب إنتاج تحت التشغيل لجيلي كوت (قيدها على حساب المصروف/المواد المخزنية) فالدائن بيرجع على حسابها الأصلي
+  const srcAcc = async (r) => {
+    if (r.cls !== 'indirect') return null;
+    const a = r.cost_type === 'material' ? await acc('acc_stock_materials') : r.cost_type === 'labor' ? await acc('acc_indirect_labor')
+      : ((r.category_id ? await val('SELECT account_id FROM expense_categories WHERE id=?', r.category_id) : null) || r.gl_account_id);
+    if (!a) throw new AppError(`تكلفة غير مباشرة على «${plan.name}» بدون حساب مصروف — راجع فئة المصروف`);
+    return a;
+  };
   const jl = [];   // قيد نقل التكلفة: مدين حساب إنتاج تحت التشغيل للمرحلة المستلمة / دائن حساب جيلي كوت — بنفس أبعاد (مشروع/مرحلة) أسطر التكلفة
   const ins = async (o) => {
     await insertRow('cost_lines', { date, source_type: 'gelcoat_alloc', source_id: gelSourceId(month), cost_class: 'direct', qty: 0, description: desc, ...o }, COLS);
     const a = r2(o.amount); if (!a) return;
-    const account_id = await val('SELECT account_id FROM stages WHERE id=?', o.stage_id);
+    const account_id = o.acct || await val('SELECT account_id FROM stages WHERE id=?', o.stage_id);
     if (!account_id) throw new AppError(`المرحلة «${await val('SELECT name FROM stages WHERE id=?', o.stage_id)}» غير مربوطة بحساب إنتاج تحت التشغيل — اربطها من الإعدادات ← المراحل`);
-    jl.push({ account_id, debit: a > 0 ? a : 0, credit: a < 0 ? -a : 0, project_id: o.project_id || null, stage_id: o.stage_id });
+    jl.push({ account_id, debit: a > 0 ? a : 0, credit: a < 0 ? -a : 0, project_id: o.project_id || null, ...(o.acct ? {} : { stage_id: o.stage_id }) });
   };
-  for (const r of plan.raw) await ins({ cost_type: r.cost_type, project_id: r.pid || null, stage_id: r.stage_id, amount: -r2(num(r.amt)) });
+  for (const r of plan.raw) await ins({ cost_type: r.cost_type, cost_class: r.cls, category_id: r.category_id, gl_account_id: r.gl_account_id, acct: await srcAcc(r), project_id: r.pid || null, stage_id: r.stage_id, amount: -r2(num(r.amt)) });
   for (const t of plan.targets) for (const ty of ['material', 'labor', 'expense']) {
     if (Math.abs(t.amounts[ty]) < 0.005) continue;
     await ins({ cost_type: ty, project_id: t.project_id || null, stage_id: t.kind === 'mold' ? cfg.mold_stage_id : castIds[0], amount: t.amounts[ty] });
