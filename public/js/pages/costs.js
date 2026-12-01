@@ -208,15 +208,12 @@ export async function allocPage(root, params = {}) {
     const reload = () => load(month);
     host.replaceChildren(
       h('div.row', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '8px 0' } }, approved ? badge(`معتمد ${a.approved_at || ''}`, 'ok') : badge(a.status === 'new' ? 'لم يُعتمد بعد' : 'مسودة', 'warn')),
-      h('div.note', 'آخر الشهر: التكاليف غير المباشرة (أجور غير مباشرة + مصروفات التشغيل غير المباشرة) بتتوزع على مراحل الصب والتشطيب بنسبة تكلفة كل مرحلة: مدين إنتاج تحت التشغيل للمرحلة ودائن حساب المصروف نفسه. لازم يتعتمد قبل اعتماد سعر المتر. والمواد غير المباشرة بتتوزع وقت الصرف على المرحلة.'),
+      h('div.note', 'آخر الشهر: التكاليف غير المباشرة (أجور غير مباشرة + مصروفات التشغيل غير المباشرة + مواد التشغيل) بتتجمّع هنا مجمّع واحد. مابتتوزعش على المراحل: بتتحمّل على المشروعات عند اعتماد تكلفة كل مشروع بنسبة إجمالي تكلفته (أمتاره × سعر النوع + قوالبه)، وبعدين على بنوده بنسبة تكلفة البند. لازم يتعتمد قبل اعتماد سعر المتر. (الشاشة للمعاينة — الاعتماد من «اعتماد الشهر».)'),
       ...(a.problems || []).map((p) => h('div.note.bad', '⚠ ' + p)),
       approved && a.drift !== null && a.drift !== undefined ? h('div.note.bad', `تنبيه: التكاليف غير المباشرة اتغيّرت بعد الاعتماد (الحالي ${fmt(a.drift)} مقابل المعتمد ${fmt(a.total)}) — أعد فتح التوزيع لو عايز تحدّثه.`) : null,
-      h('div.kpis', kpi('إجمالي غير المباشر الموزَّع', fmt(a.total)), kpi('عدد البنود', String((a.pool || []).length)), kpi('المراحل المستلمة', String((a.targets || []).length))),
+      h('div.kpis', kpi('إجمالي غير المباشر الموزَّع', fmt(a.total)), kpi('عدد البنود', String((a.pool || []).length))),
       card('المصدر — دائن (حسابات المصروف غير المباشر)', table({ name: 'مصدر-التوزيع', search: false, compact: true, rows: a.pool || [], empty: 'لا توجد تكاليف غير مباشرة في الشهر ده',
         cols: [{ k: 'name', l: 'البند' }, { k: 'account_id', l: 'الحساب', render: (r) => nameOf('accounts', r.account_id), text: (r) => nameOf('accounts', r.account_id) }, { k: 'amount', l: 'المبلغ', num: true, fmt: (v) => fmt(v) }],
-        foot: (c) => (c.k === 'name' ? 'الإجمالي' : c.k === 'amount' ? fmt(a.total) : '') })),
-      card('المستلم — مدين (إنتاج تحت التشغيل للمرحلة)', table({ name: 'مستلم-التوزيع', search: false, compact: true, rows: a.targets || [], empty: 'لا يوجد',
-        cols: [{ k: 'name', l: 'المرحلة' }, { k: 'account_id', l: 'الحساب', render: (r) => nameOf('accounts', r.account_id), text: (r) => nameOf('accounts', r.account_id) }, { k: 'base', l: 'تكلفة المرحلة (الأساس)', num: true, fmt: (v) => fmt(v) }, { k: 'share', l: 'النسبة', num: true, fmt: (v) => fq(v * 100) + '%' }, { k: 'amount', l: 'نصيبها', num: true, fmt: (v) => fmt(v) }],
         foot: (c) => (c.k === 'name' ? 'الإجمالي' : c.k === 'amount' ? fmt(a.total) : '') })),
       (a.reclass || []).length ? card('المواد المضافة للخلطة (محسوبة بالمعيار وبتتخصم من مواد التشغيل غير المباشر)', table({ name: 'نقل-GRG', search: false, compact: true, rows: a.reclass,
         cols: [{ k: 'kind', l: 'النوع' }, { k: 'name', l: 'الصنف' }, { k: 'to_stage_id', l: 'إلى مرحلة', render: (r) => nameOf('stages', r.to_stage_id), text: (r) => nameOf('stages', r.to_stage_id) }, { k: 'qty', l: 'الكمية', num: true, fmt: (v) => fq(v) }, { k: 'amount', l: 'القيمة', num: true, fmt: (v) => fmt(v) }] })) : null,

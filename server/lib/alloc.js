@@ -1,7 +1,7 @@
 // ============================================================
 //  توزيع التكاليف غير المباشرة على الإنتاج (خطوة شهرية، قبل اعتماد سعر المتر)
 //   • الأجور غير المباشرة + المصروفات غير المباشرة (5131…5137): مدين إنتاج تحت التشغيل للمرحلة / دائن حساب المصروف نفسه
-//   • التوزيع على مرحلتي الصب والتشطيب (والمراحل الفرعية + صب GRG) بنسبة تكلفة كل مرحلة في الشهر
+//   • (V2) المجمّع مابيتوزعش على المراحل: بيتحمّل على المشروعات بنسبة إجمالي تكلفة كل مشروع عند اعتماد تكلفته (phase3.computeRun)، ومدينه مخزن التام
 //   • المواد غير المباشرة بتتوزع وقت صرفها على المرحلة (إنتاج تحت التشغيل ← مواد مخزنية ← المخزون)
 //   • مواد خلطة GRG المضافة اللي مش مصروفة لصب GRG: بتتنقل من مرحلة صرفها لمرحلة صب GRG بالمعيار
 // ============================================================
@@ -24,8 +24,7 @@ export async function computeAlloc(month) {
   const cfg = await getConfig();
   const gelIds = await gelStageIds(cfg);   // مرحلة جيلي كوت GRP: تكلفتها (مباشرة وغير مباشرة) بتتنقل بنسبة البوليستر عند اعتماد سعر المتر — خارج مجمّع ومستهدفات التوزيع
   const gelSql = gelIds.length ? ` AND COALESCE(stage_id,0) NOT IN (${gelIds.join(',')})` : ''; const gelSqlC = gelSql.replace('stage_id', 'c.stage_id');
-  const ids = [...new Set([...(await leaves(cfg.cast_stage_id)), ...(await leaves(cfg.finish_stage_id)), ...(await leaves(cfg.grg_stage_id)), ...(await leaves(cfg.mold_stage_id))])].filter((id) => !gelIds.includes(id));
-  if (!ids.length) { out.problems.push('اربط مراحل الصب والتشطيب من «ربط المراحل والمواد»'); return out; }
+  if (!cfg.cast_stage_id && !cfg.grg_stage_id) { out.problems.push('اربط مراحل الصب والتشطيب من «ربط المراحل والمواد»'); return out; }
   // ---- المصدر (دائن): أجور غير مباشرة + كل فئة مصروف غير مباشر على حسابها ----
   const lab = r2(num(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE substr(date,1,7)=? AND cost_class='indirect' AND cost_type='labor'${gelSql}`, month)));
   if (lab) out.pool.push({ key: 'labor', account_id: await acc('acc_indirect_labor'), name: 'أجور غير مباشرة', amount: lab });
@@ -59,22 +58,8 @@ export async function computeAlloc(month) {
   }
   const matPool = r2(matInd - reclassTotal);
   if (matPool > 0) out.pool.unshift({ key: 'mat', account_id: stockAcc, name: 'مواد تشغيل غير مباشرة (مواد مخزنية)', amount: matPool });
-  // ---- المستهدف (مدين): المراحل بنسبة تكلفة كل مرحلة في الشهر ----
-  let base = [];
-  for (const id of ids) {
-    const b = r2(num(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE substr(date,1,7)=? AND stage_id=? AND cost_class NOT IN ('transfer','indirect') AND source_type NOT IN ('ialloc','ireclass')`, month, id)) + (delta.get(id) || 0));
-    base.push({ stage_id: id, name: await val('SELECT name FROM stages WHERE id=?', id), account_id: await stageAcc(id), base: Math.max(b, 0) });
-  }
-  const B = base.reduce((t, x) => t + x.base, 0); const P = r2(out.pool.reduce((t, x) => t + x.amount, 0));
-  out.total = P;
-  if (P && !(B > 0)) out.problems.push('مفيش تكلفة على مراحل الصب والتشطيب في الشهر عشان نوزّع عليها');
-  for (const t of base) if (P && t.base > 0 && !t.account_id) out.problems.push(`المرحلة «${t.name}» غير مربوطة بحساب إنتاج تحت التشغيل`);
-  if (P && B > 0) {
-    const act = base.filter((x) => x.base > 0); const lines = [];
-    for (const p of out.pool) { let left = p.amount; act.forEach((t, i) => { const v = i === act.length - 1 ? left : r2(p.amount * t.base / B); left = r2(left - v); lines.push({ pool: p.key, stage_id: t.stage_id, amount: v }); }); }
-    out.targets = act.map((t) => ({ ...t, share: r4(t.base / B), amount: r2(lines.filter((l) => l.stage_id === t.stage_id).reduce((s, l) => s + l.amount, 0)) }));
-    out.lines = lines;
-  }
+  // V2: المجمّع بيتوزع على المشروعات (مش على المراحل) عند اعتماد تكلفة كل مشروع، بنسبة إجمالي تكلفة المشروع — مفيش مستهدفات مراحل هنا.
+  out.total = r2(out.pool.reduce((t, x) => t + x.amount, 0));
   return out;
 }
 
@@ -105,13 +90,7 @@ async function _approve(month, user) {
     lines.push(dc(ta, m.amount, { stage_id: m.to_stage_id }), cr(sa, m.amount));
     await insertRow('cost_lines', { date, source_type: 'ireclass', source_id: id, cost_type: 'material', cost_class: 'direct', stage_id: m.to_stage_id, material_id: m.material_id, qty: m.qty, amount: m.amount, description: `مادة مضافة للخلطة — ${desc}` }, CL);
   }
-  for (const t of r.targets) lines.push(dc(t.account_id, t.amount, { stage_id: t.stage_id }));
-  for (const p of r.pool) lines.push(cr(p.account_id, p.amount));
-  for (const l of r.lines || []) {
-    const p = r.pool.find((x) => x.key === l.pool);
-    await insertRow('cost_lines', { date, source_type: 'ialloc', source_id: id, cost_type: p.key === 'mat' ? 'material' : 'expense', cost_class: 'direct', stage_id: l.stage_id, category_id: p.category_id ?? null, qty: 0, amount: l.amount, description: `${desc} — ${p.name}` }, CL);
-  }
-  await replaceJournal({ date, source_type: 'ialloc', source_id: id, description: desc, lines });
+  if (lines.length) await replaceJournal({ date, source_type: 'ialloc', source_id: id, description: desc, lines }); else await deleteJournals('ialloc', id);   // المجمّع نفسه بيتقيّد مع تحميل تكلفة كل مشروع
   await run(`UPDATE indirect_allocations SET status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, JSON.stringify(r), user?.id ?? null, id);
   return await getAlloc(month);
 }
