@@ -33,4 +33,17 @@ let twice = false;
 try { await approveProductionLog(doc.id, admin); } catch (e) { twice = /مش مسودة/.test(e.message); }
 ok(twice, 'مينفعش تعتمد سجل اتعتمد بالفعل');
 
+// الموقع: بيبقى إجباري ولازم يتبع المشروع لو المشروع له مواقع متكودة
+const site = await insertRow('sites', { code: 'S-PL1', name: 'موقع اختبار', project_id: prj }, ['code', 'name', 'project_id']);
+const prj2 = await insertRow('projects', { code: 'P-DRAFT2', name: 'مشروع تاني' }, ['code', 'name']);
+const site2 = await insertRow('sites', { code: 'S-PL2', name: 'موقع مشروع تاني', project_id: prj2 }, ['code', 'name', 'project_id']);
+let noSite = false;
+try { await saveDraftProductionLog({ date: '2026-11-16', project_id: prj, lines: [{ item_id: item, qty: 1 }] }, admin); } catch (e) { noSite = /اختر الموقع/.test(e.message); }
+ok(noSite, 'مشروع له مواقع: مينفعش يتسجل إنتاج من غير موقع');
+let wrongSite = false;
+try { await saveDraftProductionLog({ date: '2026-11-16', project_id: prj, site_id: site2, lines: [{ item_id: item, qty: 1 }] }, admin); } catch (e) { wrongSite = /لا يتبع المشروع/.test(e.message); }
+ok(wrongSite, 'موقع تابع لمشروع تاني مرفوض');
+const withSite = await saveDraftProductionLog({ date: '2026-11-16', project_id: prj, site_id: site, lines: [{ item_id: item, qty: 1 }] }, admin);
+ok(Number(withSite.site_id) === site && withSite.site_name === 'موقع اختبار', 'الموقع اتحفظ واسمه ظاهر في السجل');
+
 console.log(`production-draft: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

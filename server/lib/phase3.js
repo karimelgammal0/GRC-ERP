@@ -46,10 +46,16 @@ async function runLock(month, projectId, what) {
 }
 DOCS.production_log = {
   table: 'production_logs', lines: 'production_log_lines', fk: 'log_id', seq: 'production_log',
-  cols: ['date', 'project_id', 'notes'], lineCols: ['item_id', 'qty', 'area_m2', 'notes'], blank: (l) => !l.item_id,
+  cols: ['date', 'project_id', 'site_id', 'notes'], lineCols: ['item_id', 'qty', 'area_m2', 'notes'], blank: (l) => !l.item_id,
   async validate(p, lines) {
     if (!p.project_id || !await get('SELECT 1 FROM projects WHERE id=?', p.project_id)) throw new AppError('اختر المشروع');
     await runLock(monthOf(p.date), Number(p.project_id), 'تسجيل إنتاج فيه');
+    // الموقع: بيفتح بس لو المشروع له مواقع متكودة، وساعتها إجباري ولازم يتبع المشروع
+    const siteIds = (await all('SELECT id FROM sites WHERE project_id=? AND active=1', p.project_id)).map((x) => Number(x.id));
+    if (siteIds.length) {
+      if (!p.site_id) throw new AppError('اختر الموقع — المشروع ده متكود له مواقع');
+      if (!siteIds.includes(Number(p.site_id))) throw new AppError('الموقع المختار لا يتبع المشروع');
+    } else p.site_id = null;
     for (const l of lines) {
       const it = await get('SELECT * FROM project_items WHERE id=?', l.item_id);
       if (!it || it.project_id !== Number(p.project_id)) throw new AppError('البند لا يتبع المشروع المختار');
@@ -59,7 +65,7 @@ DOCS.production_log = {
     }
   },
   async unpost(cur) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); },
-  async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.draft = h.status === 'draft'; },
+  async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.site_name = h.site_id ? await val('SELECT name FROM sites WHERE id=?', h.site_id) : null; h.draft = h.status === 'draft'; },
 };
 /** تسجيل إنتاج كـ«مسودة» (مش داخل في الحسابات لحد ما يُعتمد): بيتعمل بنفس مسار saveDoc العادي وبعدين بيتحوّل status لـ draft */
 export async function saveDraftProductionLog(p, user) {

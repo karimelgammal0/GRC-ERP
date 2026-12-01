@@ -678,6 +678,7 @@ ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS legacy_ok INTEGER NOT NULL D
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS manual_no TEXT;   -- رقم إذن التسليم اليدوي (الدفتر الورقي)
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS vehicle_no TEXT;                      -- رقم السيارة (اختياري)
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS driver_name TEXT;                     -- اسم السائق (اختياري)
+ALTER TABLE production_logs ADD COLUMN IF NOT EXISTS site_id INTEGER;                     -- موقع الإنتاج (لو المشروع له مواقع متكودة)
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS site_id INTEGER;                      -- موقع التسليم (لو المشروع له مواقع متكودة)
 ALTER TABLE labor_sheets ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف اليومية المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
 

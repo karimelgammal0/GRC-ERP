@@ -2,7 +2,7 @@
 //  شاشة مستندات عامة: قائمة + فلاتر + محرر (رأس + بنود + إجماليات)
 // ============================================================
 import { entryUnits, toBaseQty } from './units.js';
-import { h, GET, POST, PUT, DEL, L, fmt, fq, today, monthStart, yearStart, table, filterBar, formGrid, fieldInput, pageHead, card, toast, guard, confirmBox, statusBadge, byId, nameOf, can } from './core.js';
+import { h, GET, POST, PUT, DEL, L, fmt, fq, today, yearStart, table, filterBar, formGrid, fieldInput, pageHead, card, toast, guard, confirmBox, statusBadge, byId, nameOf, can } from './core.js';
 
 export function docScreen(cfg) {
   const scope = `${cfg.type}|${cfg.perm || cfg.fixed?.only || cfg.fixed?.kind || cfg.title || ''}`;   // مسودات كل شاشة لوحدها
@@ -22,7 +22,7 @@ export function docScreen(cfg) {
         tableHost.replaceChildren(t);
       };
       const dv = (v) => (typeof v === 'function' ? v() : v);
-      const fb = filterBar(fields, load, { from: dv(cfg.defaultFrom) ?? monthStart(), to: dv(cfg.defaultTo) ?? today() });
+      const fb = filterBar(fields, load, { from: dv(cfg.defaultFrom) ?? yearStart(), to: dv(cfg.defaultTo) ?? today() });
       // تاب Draft: مستندات اتبدأت ولسه متحفظتش (مسودات المستخدم الحالي بس)
       const canNew = canNewNow();
       const btnDocs = h('button.btn.sm.primary', { onclick: () => setMode('docs') }, 'المستندات');
