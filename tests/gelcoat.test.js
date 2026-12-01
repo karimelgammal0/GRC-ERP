@@ -54,6 +54,18 @@ ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_a
 near(await val(`SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1800, 'القيد متوازن بقيمة 1500 مدين');
 near(await val(`SELECT SUM(credit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 1800, 'القيد 1800 دائن');
 
+// recost بأثر رجعي بعد الاعتماد (جيلي كوت +300): المزامنة بترجّع رصيد المرحلة صفر وتوزّع الزيادة بنفس النسب
+const { syncGelcoat } = await import('../server/lib/costing.js');
+await run(`UPDATE cost_lines SET amount=amount+300 WHERE stage_id=? AND source_type='issue' AND cost_class='direct' AND cost_type='material'`, gel);
+await syncGelcoat('2026-09');
+near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE stage_id=? AND substr(date,1,7)='2026-09'`, gel), 0, 'بعد المزامنة رصيد جيلي كوت صفر');
+near(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE source_type='gelcoat_alloc' AND stage_id<>?`, gel), 2100, 'الأنصبة بقت 2100');
+near(await val(`SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 2100, 'القيد اتحدّث 2100');
+ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 1, 'قيد واحد بعد المزامنة');
+await syncGelcoat('2026-09'); near(await val(`SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.source_type='gelcoat_alloc'`), 2100, 'مزامنة تانية مفيش تغيير');
+await run(`UPDATE cost_lines SET amount=amount-300 WHERE stage_id=? AND source_type='issue' AND cost_class='direct' AND cost_type='material'`, gel);
+await syncGelcoat('2026-09');
+
 await reopenPeriod('2026-09', 0, 'GRP');
 ok((await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='gelcoat_alloc'`)) === 0, 'إعادة الفتح رجّعت التكلفة لمرحلتها');
 ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='gelcoat_alloc'`)) === 0, 'إعادة الفتح مسحت القيد');

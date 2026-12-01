@@ -143,7 +143,7 @@ export const kindOf = async (k) => {
 /** مراحل نوع إنتاج تحت مرحلة رئيسية (صب/تشطيب): المراحل الفرعية اللي اسمها فيه GRC أو GRP؛ ولو مفيش فرعية للنوع GRC بنرجع للمرحلة الرئيسية نفسها (توافق مع البيانات القديمة) */
 export async function kindStageIds(parentId, kind) {
   if (!parentId) return [];
-  const subs = await all(`SELECT id FROM stages WHERE parent_id=? AND active=1 AND UPPER(name) LIKE ?`, parentId, `%${String(kind).toUpperCase()}%`);
+  const subs = await all(`SELECT id FROM stages WHERE parent_id=? AND active=1 AND UPPER(name) LIKE ? ORDER BY seq, id`, parentId, `%${String(kind).toUpperCase()}%`);
   if (subs.length) return subs.map((s) => s.id);
   return String(kind).toUpperCase() === 'GRC' ? [parentId] : [];
 }
@@ -300,6 +300,22 @@ async function applyGelTransfer(plan, cfg, castIds, month) {
   if (jl.length) await postJournal({ date, source_type: 'gelcoat_alloc', source_id: gelSourceId(month), description: desc, lines: jl });
 }
 const gelSourceId = (month) => Number(month.replace('-', ''));
+/** مزامنة نقل جيلي كوت لشهر معتمد: أي تغيير بعد الاعتماد (recost بأثر رجعي، صرف أو تعديل) بيعيد التوزيع تلقائياً لحد ما رصيد المرحلة يرجع صفر */
+export async function syncGelcoat(month) {
+  if (!MONTH_RE.test(month || '')) return;
+  const per = await get(`SELECT status FROM unit_cost_periods WHERE month=? AND project_id=0 AND UPPER(kind)='GRP'`, month);
+  if (per?.status !== 'approved') return;
+  const cfg = await getConfig(); const gelIds = await gelStageIds(cfg); if (!gelIds.length) return;
+  const castIds = (await kindStageIds(cfg.cast_stage_id, 'GRP')).filter((id) => !gelIds.includes(id)), finishIds = (await kindStageIds(cfg.finish_stage_id, 'GRP')).filter((id) => !gelIds.includes(id));
+  const plan = await gelPlan(cfg, 'GRP', month, castIds, finishIds); if (!plan) return;
+  const want = new Map(); const bump = (m, k, v) => m.set(k, r2((m.get(k) || 0) + v));
+  for (const t of plan.targets) bump(want, `${t.kind === 'mold' ? cfg.mold_stage_id : castIds[0]}|${t.project_id || 0}`, t.amount);
+  const have = new Map(); for (const r of await all(`SELECT stage_id, COALESCE(project_id,0) pid, SUM(amount) amt FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? AND stage_id NOT IN (${gelIds.join(',')}) GROUP BY stage_id, COALESCE(project_id,0)`, month)) bump(have, `${r.stage_id}|${r.pid}`, num(r.amt));
+  const resid = r2(plan.total + num(await val(`SELECT COALESCE(SUM(amount),0) FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=? AND stage_id IN (${gelIds.join(',')})`, month)));
+  const same = Math.abs(resid) < 0.005 && [...new Set([...want.keys(), ...have.keys()])].every((k) => Math.abs((want.get(k) || 0) - (have.get(k) || 0)) < 0.005);
+  if (same || !plan.targets.length) return;
+  await applyGelTransfer(plan, cfg, castIds, month);
+}
 /** إلغاء نقل جيلي كوت: مسح أسطر التكلفة والقيد */
 async function removeGelTransfer(month) {
   await run(`DELETE FROM cost_lines WHERE source_type='gelcoat_alloc' AND substr(date,1,7)=?`, month);
