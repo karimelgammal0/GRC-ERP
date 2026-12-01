@@ -218,7 +218,8 @@ export function table({ cols, rows, onRow, empty = 'لا توجد بيانات',
 }
 
 export const badge = (txt, kind = '') => h('span.badge' + (kind ? '.' + kind : ''), txt);
-export const statusBadge = (s) => ({ posted: badge('معتمد', 'ok'), void: badge('ملغي', 'bad'), open: badge('مفتوح', 'info'), partial: badge('جزئي', 'warn'), received: badge('تم الاستلام', 'ok'), closed: badge('مغلق', ''), ordered: badge('تم الأمر', 'ok'), draft: badge('مسودة — في انتظار الاعتماد', 'warn') }[s] || badge(s));
+export const payStatus = (r) => { const tot = r.total ?? r.net; if (r.status !== 'posted' || !(r.paid_amount > 0.004) || tot === undefined) return r.status; return r.paid_amount >= tot - 0.004 ? 'paid' : 'partpaid'; };
+export const statusBadge = (s) => ({ paid: badge('مدفوع', 'ok'), partpaid: badge('مدفوع جزئياً', 'warn'), posted: badge('معتمد', 'ok'), void: badge('ملغي', 'bad'), open: badge('مفتوح', 'info'), partial: badge('جزئي', 'warn'), received: badge('تم الاستلام', 'ok'), closed: badge('مغلق', ''), ordered: badge('تم الأمر', 'ok'), draft: badge('مسودة — في انتظار الاعتماد', 'warn') }[s] || badge(s));
 
 // ---------- صفحات ----------
 export function pageHead(title, ...actions) { return h('div.page-head', h('h2', title), h('span.grow'), actions); }

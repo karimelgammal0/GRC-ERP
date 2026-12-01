@@ -1040,6 +1040,7 @@ DOCS.voucher = {
         else if (t.link === 'custodian') lines.push(dc(await acc('acc_custody'), l.amount, { custodian_id: l.party_id, description: note }));
         else {
           const ga = await get('SELECT code, type FROM accounts WHERE id=?', l.party_id);
+          if (Number(l.party_id) === Number(await acc('acc_wages_payable'))) throw new AppError('أجور ومرتبات مستحقة بتتصرف بزرار «صرف أجور» عشان الفترة تتقفل (مدفوع) وتتتبّع');
           const stageAccount = l.stage_id && Number(await val('SELECT account_id FROM stages WHERE id=?', l.stage_id)) === Number(l.party_id);
           lines.push(dc(l.party_id, l.amount, { ...(stageAccount ? dims : { project_id: l.project_id }), description: note }));
           if (stageAccount) { // إنتاج تحت التشغيل للمرحلة: تكلفة مباشرة على المشروع/البند/المرحلة

@@ -2,7 +2,7 @@
 //  شاشة مستندات عامة: قائمة + فلاتر + محرر (رأس + بنود + إجماليات)
 // ============================================================
 import { entryUnits, toBaseQty } from './units.js';
-import { h, GET, POST, PUT, DEL, L, fmt, fq, today, yearStart, table, filterBar, formGrid, fieldInput, pageHead, card, toast, guard, confirmBox, statusBadge, byId, nameOf, can } from './core.js';
+import { h, GET, POST, PUT, DEL, L, fmt, fq, today, yearStart, table, filterBar, formGrid, fieldInput, pageHead, card, toast, guard, confirmBox, statusBadge, payStatus, byId, nameOf, can } from './core.js';
 
 export function docScreen(cfg) {
   const scope = `${cfg.type}|${cfg.perm || cfg.fixed?.only || cfg.fixed?.kind || cfg.title || ''}`;   // مسودات كل شاشة لوحدها
@@ -186,7 +186,7 @@ export function docScreen(cfg) {
       if (E.afterOpen) setTimeout(() => E.afterOpen(ctx), 0);
       host.replaceChildren(
         h('div.crumb', h('a', { href: '#', onclick: (e) => { e.preventDefault(); leave(); } }, '← ' + cfg.title)),
-        h('div.doc-head', noEl, doc ? statusBadge(doc.status) : null, h('span.grow'),
+        h('div.doc-head', noEl, doc ? statusBadge(payStatus(doc)) : null, h('span.grow'),
           doc || cfg.printDraft ? h('button.btn.sm', { onclick: () => (doc ? (cfg.print ? cfg.print(cfg.printScreenOrder ? { ...doc, lines: st.lines.filter((l) => !(E.blank ? E.blank(l) : false)) } : doc) : window.print()) : cfg.printDraft(ctx)) }, '🖨 طباعة') : null,
           doc && cfg.print2 ? h('button.btn.sm', { onclick: () => cfg.print2.fn(doc) }, cfg.print2.label) : null,
           locked && can(cfg.perm + '.reopen') ? h('button.btn.sm', { onclick: reopenIt }, '🔓 إعادة فتح') : null,
@@ -203,7 +203,7 @@ export function docScreen(cfg) {
       baseHdr = JSON.stringify(st.header);
     });
 
-    if (params.new) showEditor(null, params.init); else if (params.id) showEditor(Number(params.id)); else showList();
+    if (params.new) showEditor(null, params.init || (params.pre_sheet || params.pre_run ? { kind: params.kind, ...(params.pre_sheet ? { pre_sheet: Number(params.pre_sheet) } : {}), ...(params.pre_run ? { pre_run: Number(params.pre_run) } : {}) } : undefined)); else if (params.id) showEditor(Number(params.id)); else showList();
   };
   // بيانات بتستخدمها لوحة الوصول السريع عشان تعرض زر «جديد» لو المستخدم يقدر ينشئ
   render.newInfo = (typeof cfg.canCreate === 'function' ? cfg.canCreate() : cfg.canCreate) === false ? null : { label: cfg.newLabel || `${cfg.noun} جديد`, perm: cfg.perm };
