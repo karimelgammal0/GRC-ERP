@@ -270,3 +270,11 @@ export function printSheet({ title, no, date, meta = [], cols = [], rows = [], t
   document.body.append(f); const d = f.contentWindow.document; d.open(); d.write(html); d.close();
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
 }
+
+// تلميح (بوب أب) بالنص الكامل لأي حقل نصه طويل — بيظهر لما تشاور بالماوس (مهم في المستندات المحفوظة المقفولة)
+document.addEventListener('mouseover', (e) => {
+  const t = e.target; if (!(t instanceof HTMLElement) || !t.matches('input, select, textarea')) return;
+  if (!t.closest('.lines, .fgrid, .combo')) return;
+  const txt = t.tagName === 'SELECT' ? (t.selectedOptions?.[0]?.text || '') : (t.type === 'checkbox' || t.type === 'radio' ? '' : t.value || '');
+  if (txt && txt.length > 12) t.title = txt; else t.removeAttribute('title');
+});
