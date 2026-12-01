@@ -21,6 +21,7 @@ export const ACC_KEYS = {
   acc_admin_labor: 'مرتبات وأجور إدارية',
   acc_fg: 'مخزن المنتجات التامة',
   acc_cogs: 'تكلفة المبيعات',
+  acc_prod_var: 'فروق إنتاج (فرق الامتصاص)',
   acc_revenue: 'إيرادات المبيعات (توريد)',
   acc_vat_out: 'ضريبة القيمة المضافة — مبيعات',
   acc_stock_materials: 'مواد مخزنية (مستهلكة في الإنتاج)',
