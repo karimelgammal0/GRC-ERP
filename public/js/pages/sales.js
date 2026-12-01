@@ -103,7 +103,7 @@ export const deliveriesPage = docScreen({ perm: 'sales.deliveries', type: 'deliv
 // ---------------- مستخلص العميل ----------------
 const adjAmount = (a, gross) => (a.method === 'percent' ? gross * Number(a.rate || 0) / 100 : Number(a.rate || 0));
 const certNums = (ctx) => {
-  const gross = total(ctx.lines, (l) => l.amount); const adj = (ctx.header.adjustments || []).map((a) => ({ ...a, amount: adjAmount(a, gross) }));
+  const gross = total(ctx.lines, (l) => l.amount) + (Number(ctx.header.mold_amount) || 0); const adj = (ctx.header.adjustments || []).map((a) => ({ ...a, amount: adjAmount(a, gross) }));
   const ded = total(adj.filter((a) => a.kind === 'deduction'), (a) => a.amount), add = total(adj.filter((a) => a.kind === 'addition'), (a) => a.amount);
   return { gross, adj, ded, add, net: gross - ded + add };
 };
@@ -123,8 +123,10 @@ const adjEditor = (ctx) => {
 const loadCertLines = async (ctx) => {
   if (!ctx.header.project_id) throw new Error('اختر المشروع أولاً');
   const rows = await GET('/p3/certifiable', { project_id: ctx.header.project_id, from: ctx.header.period_from || '', to: ctx.header.period_to || '', cert_id: ctx.doc?.id || '' });
-  if (!rows.length) { ctx.toast('مفيش بنود تسليم متاحة للمستخلص في الفترة دي'); return; }
-  ctx.setLines(rows); ctx.redrawExtra();
+  const m = await GET('/p3/cert-mold', { project_id: ctx.header.project_id, from: ctx.header.period_from || '', to: ctx.header.period_to || '', cert_id: ctx.doc?.id || '', date: ctx.header.date || '' });
+  Object.assign(ctx.header, { mold_cost: m.cost, mold_pct: m.pct, mold_amount: m.amount });
+  if (!rows.length && !m.amount) { ctx.toast('مفيش بنود تسليم ولا قوالب متاحة للمستخلص في الفترة دي'); return; }
+  ctx.setLines(rows); ctx.refresh?.(); ctx.redrawExtra();
 };
 export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'client_certificate', title: 'مستخلصات العملاء', noun: 'مستخلص', newLabel: 'مستخلص جديد', nextNoKey: 'client_certificate',
   note: 'المستخلص بيجمّع إذونات التسليم اللي لسه ما دخلتش في مستخلص، وبتتطبّق عليه الخصومات والإضافات المتكوّدة (نسبة أو مبلغ). الأسعار مأخوذة من إذن التسليم (التكلفة + نسبة الربح).',
@@ -133,20 +135,20 @@ export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'c
     const g = Number(doc.gross) || 0;
     return printSheet({ title: 'مستخلص', no: doc.no, date: doc.date, meta: [['العميل', doc.client_name], ['المشروع', doc.project_name], ['الفترة', `${doc.period_from || '—'} → ${doc.period_to || '—'}`]],
       cols: ['إذن التسليم', 'التاريخ', 'البند', 'الوحدة', 'الكمية', 'سعر الوحدة', 'القيمة'], rows: doc.lines.map((l) => [l.note_no, l.note_date, l.item_name, l.unit_name || '', fq(l.qty), fmt(l.unit_price), fmt(l.amount)]),
-      totals: [['إجمالي المستخلص', fmt(g)], ...doc.adjustments.map((a) => [`${a.kind === 'deduction' ? '(−)' : '(+)'} ${a.name}${a.method === 'percent' ? ` ${fq(a.rate)}%` : ''}`, fmt(a.amount)]), ['صافي المستخلص', fmt(doc.net)]],
+      totals: [...(Number(doc.mold_amount) ? [['كارت القوالب (تكلفة ' + fmt(doc.mold_cost) + ' + ربح ' + fq(doc.mold_pct) + '%)', fmt(doc.mold_amount)]] : []), ['إجمالي المستخلص', fmt(g)], ...doc.adjustments.map((a) => [`${a.kind === 'deduction' ? '(−)' : '(+)'} ${a.name}${a.method === 'percent' ? ` ${fq(a.rate)}%` : ''}`, fmt(a.amount)]), ['صافي المستخلص', fmt(doc.net)]],
       notes: doc.notes, module: 'sales', by: doc.created_by_name, sign: ['المحاسب', 'المراجع', 'مدير المبيعات', 'اعتماد العميل'] });
   },
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'client_name', l: 'العميل' }, { k: 'project_name', l: 'المشروع' },
     { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions_total', l: 'الخصومات', num: true, fmt: (v) => fmt(v) }, { k: 'additions_total', l: 'الإضافات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   editor: {
     cols: 3, header: [dateF, prjF, { k: 'period_from', l: 'من تاريخ (للتحميل)', t: 'date' }, { k: 'period_to', l: 'إلى تاريخ (للتحميل)', t: 'date' }, { ...notesF }],
-    onHeader: (k, v, ctx) => { if (k === 'project_id') { ctx.setLines([{}]); } },
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { Object.assign(ctx.header, { mold_cost: 0, mold_pct: 0, mold_amount: 0 }); ctx.setLines([{}]); } },
     tools: [{ label: '⬇ تحميل بنود التسليم غير المستخلصة', run: loadCertLines }],
     lines: { blank: () => ({}), addLabel: '＋ سطر', cols: [
       { l: 'إذن التسليم', calc: (l) => l.note_no || '', w: '110px' }, { l: 'التاريخ', calc: (l) => l.note_date || '', w: '110px' }, { l: 'البند', calc: (l) => l.item_name || '' },
       { l: 'الوحدة', calc: (l) => l.unit_name || '', w: '80px' }, { l: 'الكمية', calc: (l) => (l.qty ? fq(l.qty) : ''), w: '100px' }, { l: 'سعر الوحدة', calc: (l) => (l.unit_price ? fmt(l.unit_price) : ''), w: '110px' }, { l: 'القيمة', calc: (l) => (l.amount ? fmt(l.amount) : ''), w: '120px' }] },
-    extraTitle: 'الخصومات والإضافات', extra: (ctx) => adjEditor(ctx),
-    totals: (ctx) => { const n = certNums(ctx); return [['إجمالي المستخلص', fmt(n.gross)], ['الخصومات', fmt(n.ded)], ['الإضافات', fmt(n.add)], ['صافي المستخلص', fmt(n.net), 'big']]; },
+    extraTitle: 'القوالب والخصومات والإضافات', extra: (ctx) => h('div', Number(ctx.header.mold_amount) ? h('div.note.keep', `كارت القوالب: تكلفة ${fmt(ctx.header.mold_cost)} + ربح ${fq(ctx.header.mold_pct)}% = ${fmt(ctx.header.mold_amount)} (داخل إجمالي المستخلص)`) : null, adjEditor(ctx)),
+    totals: (ctx) => { const n = certNums(ctx); return [...(Number(ctx.header.mold_amount) ? [['كارت القوالب', fmt(ctx.header.mold_amount)]] : []), ['إجمالي المستخلص', fmt(n.gross)], ['الخصومات', fmt(n.ded)], ['الإضافات', fmt(n.add)], ['صافي المستخلص', fmt(n.net), 'big']]; },
   },
 });
 

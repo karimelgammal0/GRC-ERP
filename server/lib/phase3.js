@@ -99,16 +99,15 @@ export async function monthProduction(month, projectId = null) {
 //  تشغيل تكلفة المنتج التام لمشروع وشهر
 // ============================================================
 /** الحساب الحي. لا يغيّر شيئاً — المعتمد بيتخزّن snapshot */
-export async function computeRun(month, projectId, carryIn = null) {
+export async function computeRun(month, projectId) {
   if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح (YYYY-MM)');
   const project = await get('SELECT id, name FROM projects WHERE id=?', projectId);
   if (!project) throw new AppError('اختر المشروع');
   const saved = await get('SELECT * FROM costing_runs WHERE month=? AND project_id=?', month, projectId);
-  const carry = r2(num(carryIn ?? saved?.carry ?? 0));
   const prod = await monthProduction(month, projectId);
   const allMeters = r4((await monthProduction(month)).reduce((t, r) => t + num(r.meters), 0));
   const meters = r4(prod.reduce((t, r) => t + num(r.meters), 0));
-  const out = { month, project_id: projectId, project_name: project.name, status: saved?.status || 'new', carry, items: [], problems: [], total_meters: meters, month_meters: allMeters };
+  const out = { month, project_id: projectId, project_name: project.name, status: saved?.status || 'new', items: [], problems: [], total_meters: meters, month_meters: allMeters };
   if (!prod.length) { out.problems.push('لا يوجد إنتاج تام مسجّل لهذا المشروع في الشهر'); return out; }
   const kinds = [...new Set(prod.map((r) => r.kind || 'GRC'))];
   const cfg = (await computeLive(month, 0, null, '')).config;
@@ -123,34 +122,25 @@ export async function computeRun(month, projectId, carryIn = null) {
   // قوالب المشروع (شامل نصيبه من القوالب غير المسنَدة)
   const live = await computeLive(month, 0, null, '');
   const mold = r2(num(live.mold?.by_project?.find((r) => r.project_id === Number(projectId))?.total));
-  // المباشر خارج المتر المجمّع: مراحل غير (صب/تشطيب/قوالب)
-  const fam = [cfg.cast_stage_id, cfg.finish_stage_id, cfg.mold_stage_id, cfg.grg_stage_id].filter(Boolean);
-  const famSql = fam.length ? `AND COALESCE(c.stage_id,0) NOT IN (SELECT id FROM stages WHERE id IN (${fam.join(',')}) OR parent_id IN (${fam.join(',')}))` : '';
-  const otherRows = await all(`SELECT COALESCE(c.stage_id,0) stage_id, SUM(c.amount) amt FROM cost_lines c
-    WHERE substr(c.date,1,7)=? AND c.project_id=? AND c.cost_class='direct' ${famSql} GROUP BY COALESCE(c.stage_id,0)`, month, projectId);
-  const other = r2(otherRows.reduce((t, r) => t + num(r.amt), 0));
-  // غير المباشر اتوزّع قبل كده على مراحل الصب والتشطيب (خطوة «توزيع غير المباشر») فهو داخل سعر المتر
+  // V2: مفيش نصف مصنّع ولا مباشر خارج المتر ولا مرحّل — قيمة البند = أمتاره × سعر متر نوعه (+ نصيبه من الغير مباشر). القوالب مش داخلة قيمة البند:
+  // بتتقيّد شهرياً على تكلفة المبيعات (مدين تكلفة المبيعات / دائن قوالب تحت التشغيل) وبتظهر كارت مستقل في المستخلص.
   const indPool = 0, share = 0, indirect = 0;
-  if (carry < 0 || carry > r2(mold + other) + 0.004) out.problems.push(`المرحّل لنصف المصنّع لازم يكون بين صفر و ${r2(mold + other)} (قوالب + مباشر خارج المتر)`);
-  const extras = r2(mold + other - carry + indirect);
-  const extraPer = meters > 0 ? extras / meters : 0;
   let poolCast = 0, poolFinish = 0; const byStageIds = []; const items = [];
   for (const r of prod) {
     const k = r.kind || 'GRC', u = unit[k] || { cast: 0, finish: 0, auto: 0 }; const m = num(r.meters);
-    const castV = r2(m * u.cast), finV = r2(m * u.finish), extV = r2(m * extraPer);
+    const castV = r2(m * u.cast), finV = r2(m * u.finish), extV = 0;
     poolCast += castV; poolFinish += finV;
     byStageIds.push({ ids: u.cast_ids?.length ? u.cast_ids : [u.cast_stage_id || cfg.cast_stage_id], amt: castV, label: 'صب (سعر المتر)' });
     if (finV) byStageIds.push({ ids: u.finish_ids?.length ? u.finish_ids : [cfg.finish_stage_id], amt: finV, label: 'تشطيب (سعر المتر)' });
     items.push({ item_id: r.item_id, name: r.name, kind: k, qty: r4(r.qty), meters: r4(m), pool: r2(castV + finV), extras: extV, value: r2(castV + finV + extV) });
   }
   // فرق التقريب على آخر بند عشان إجمالي البنود = إجمالي تكلفة المشروع
-  const target = r2(poolCast + poolFinish + extras);
+  const target = r2(poolCast + poolFinish);   // قيمة التام (بدون القوالب)
   const diff = r2(target - items.reduce((t, i) => t + i.value, 0));
   if (items.length) items[items.length - 1].value = r2(items[items.length - 1].value + diff);
   items.forEach((i) => { i.unit_cost = i.qty > 0 ? r4(i.value / i.qty) : 0; });
   // أرصدة الإنتاج تحت التشغيل اللي هتتخفّض (الدائن)
   const stageAcc = async (sid) => (sid ? await val('SELECT COALESCE(s.account_id, p.account_id) FROM stages s LEFT JOIN stages p ON p.id=s.parent_id WHERE s.id=?', sid) : null);
-  const f = mold + other > 0 ? (mold + other - carry) / (mold + other) : 1;
   const credits = [];
   const addCr = (account_id, amount, label, stage_id = null) => { if (amount && account_id) credits.push({ account_id, amount: r2(amount), label, stage_id }); };
   // الدائن على إنتاج تحت التشغيل بكل فروع المرحلة: موزّع على المراحل الفرعية للنوع بنسبة تكلفة كل فرع في الشهر
@@ -159,34 +149,23 @@ export async function computeRun(month, projectId, carryIn = null) {
     const W = w.reduce((t, x) => t + x, 0); let left = g.amt;
     for (const [i, id] of g.ids.entries()) { const v = i === g.ids.length - 1 ? left : r2(g.amt * (W > 0 ? w[i] / W : 1 / g.ids.length)); left = r2(left - v); addCr(await stageAcc(id), v, g.label, id); }
   }
-  addCr(await stageAcc(cfg.mold_stage_id), mold * f, 'قوالب', cfg.mold_stage_id);
-  for (const r of otherRows) addCr((await stageAcc(r.stage_id)) || (await stageAcc(cfg.finish_stage_id)), num(r.amt) * f, 'مباشر على المشروع', r.stage_id || null);
+  const moldCr = []; if (mold > 0) { const ma = await stageAcc(cfg.mold_stage_id); if (!ma) out.problems.push('مرحلة القوالب لازم تكون مربوطة بحساب إنتاج تحت التشغيل'); else moldCr.push({ account_id: ma, amount: mold, label: 'قوالب (تكلفة مبيعات الشهر)', stage_id: cfg.mold_stage_id }); }
   const credSum = r2(credits.reduce((t, c) => t + c.amount, 0));
   if (credits.length && credSum !== target) { const big = credits.reduce((a, b) => (b.amount > a.amount ? b : a)); big.amount = r2(big.amount + target - credSum); }
-  Object.assign(out, { items, credits, total: target, per_meter: meters > 0 ? r4(target / meters) : 0,
-    parts: { pool_cast: r2(poolCast), pool_finish: r2(poolFinish), mold, other_direct: other, carry, indirect_pool: indPool, indirect_share: r4(share), indirect, extras }, unit });
+  Object.assign(out, { items, credits, mold_credits: moldCr, mold_cost: mold, total: target, per_meter: meters > 0 ? r4(target / meters) : 0,
+    parts: { pool_cast: r2(poolCast), pool_finish: r2(poolFinish), mold, indirect_pool: indPool, indirect_share: r4(share), indirect }, unit });
   return out;
-}
-
-export async function saveRun(month, projectId, carry) {
-  if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح');
-  const cur = await get('SELECT * FROM costing_runs WHERE month=? AND project_id=?', month, projectId);
-  if (cur?.status === 'approved') throw new AppError('التشغيل معتمد — أعد فتحه أولاً');
-  const chk = (await computeRun(month, projectId, carry)).problems.find((x) => x.startsWith('المرحّل'));
-  if (chk) throw new AppError(chk);
-  if (cur) await run('UPDATE costing_runs SET carry=? WHERE id=?', r2(num(carry)), cur.id);
-  else await insertRow('costing_runs', { month, project_id: projectId, carry: r2(num(carry)) }, ['month', 'project_id', 'carry']);
-  return await computeRun(month, projectId);
 }
 
 export const approveRun = (...a) => tx(() => _approveRun(...a));
 async function _approveRun(month, projectId, user) {
   const cur = await get('SELECT * FROM costing_runs WHERE month=? AND project_id=?', month, projectId);
   if (cur?.status === 'approved') throw new AppError('التشغيل معتمد بالفعل');
-  const r = await computeRun(month, projectId, cur?.carry ?? 0);
+  const r = await computeRun(month, projectId);
   if (r.problems.length) throw new AppError(r.problems[0]);
   if (!r.items.length || !(r.total > 0)) throw new AppError('لا توجد تكلفة لتحميلها على المنتج التام');
-  const runId = cur ? cur.id : await insertRow('costing_runs', { month, project_id: projectId, carry: 0 }, ['month', 'project_id', 'carry']);
+  if (cur?.mold_cert_id) throw new AppError('قوالب الشهر ده داخلة في مستخلص');
+  const runId = cur ? cur.id : await insertRow('costing_runs', { month, project_id: projectId }, ['month', 'project_id']);
   const wh = await fgWarehouse(); const fgAcc = await acc('acc_fg'); const pairs = [];
   await run('DELETE FROM costing_run_items WHERE run_id=?', runId);
   const dr = [];
@@ -207,8 +186,8 @@ async function _approveRun(month, projectId, user) {
   }
   await settle(pairs, { type: 'fgrun', id: runId });
   await replaceJournal({ date: monthEnd(month), source_type: 'fgrun', source_id: runId, description: `تحميل تكلفة المنتج التام ${month} — ${r.project_name}`,
-    lines: [...dr, ...r.credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, ...(c.stage_id ? { stage_id: c.stage_id } : {}) }))] });
-  await run(`UPDATE costing_runs SET status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, JSON.stringify(r), user?.id ?? null, runId);
+    lines: [...dr, ...(r.mold_cost > 0 ? [dc(await acc('acc_cogs'), r.mold_cost, { project_id: projectId }), ...r.mold_credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, stage_id: c.stage_id }))] : []), ...r.credits.map((c) => cr(c.account_id, c.amount, { project_id: projectId, ...(c.stage_id ? { stage_id: c.stage_id } : {}) }))] });
+  await run(`UPDATE costing_runs SET mold_cost=?, status='approved', snapshot=?, approved_by=?, approved_at=to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS') WHERE id=?`, r.mold_cost || 0, JSON.stringify(r), user?.id ?? null, runId);
   return await getRun(month, projectId);
 }
 
@@ -216,10 +195,11 @@ export const reopenRun = (...a) => tx(() => _reopenRun(...a));
 async function _reopenRun(month, projectId) {
   const cur = await get('SELECT * FROM costing_runs WHERE month=? AND project_id=?', month, projectId);
   if (!cur || cur.status !== 'approved') throw new AppError('التشغيل غير معتمد');
+  if (cur.mold_cert_id) throw new AppError('قوالب الشهر ده داخلة في مستخلص — ألغِ المستخلص أولاً');
   await deleteJournals('fgrun', cur.id);
   await removeMoves('fgrun', cur.id);     // لو في تسليمات مبنية على الكمية دي هيرفض بسبب الرصيد
   await run('DELETE FROM costing_run_items WHERE run_id=?', cur.id);
-  await run(`UPDATE costing_runs SET status='draft', snapshot=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`, cur.id);
+  await run(`UPDATE costing_runs SET mold_cost=0, status='draft', snapshot=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`, cur.id);
   return await getRun(month, projectId);
 }
 
@@ -351,14 +331,31 @@ export async function fgAvailability(projectId, date = null) {
 // ============================================================
 //  مستخلص العميل
 // ============================================================
+/** قوالب شهور المشروع المعتمدة اللي لسه ما دخلتش مستخلص (أو داخلة في المستخلص ده) ضمن فترة المستخلص */
+async function moldRunsFor(h, certId) {
+  const to = (h.period_to || h.date || '').slice(0, 7);   // لحد شهر نهاية الفترة (اللي ما اتستخلصش قبل كده بيتحمّل — مفيش حد أدنى عشان قوالب شهر فات ما تضيعش)
+  return await all(`SELECT id, month, mold_cost FROM costing_runs WHERE project_id=? AND status='approved' AND mold_cost>0 AND (mold_cert_id IS NULL OR mold_cert_id=?)
+    AND month<=? ORDER BY month`, h.project_id, certId, to);
+}
+/** معاينة كارت القوالب (للشاشة قبل الحفظ) */
+export async function certMold(projectId, { from, to, certId, date } = {}) {
+  const rows = await moldRunsFor({ project_id: projectId, period_from: from, period_to: to, date: date || to || '9999-12' }, certId || 0);
+  const cost = r2(rows.reduce((t, x) => t + num(x.mold_cost), 0)); const pct = cost > 0 ? await profitPct() : 0;
+  return { cost, pct, amount: r2(cost * (1 + pct / 100)), months: rows.map((x) => ({ month: x.month, cost: num(x.mold_cost) })) };
+}
 async function buildCertificate(id) {
   const h = await get('SELECT * FROM client_certificates WHERE id=?', id);
   if (!h || h.status === 'void') return;
   // الأسعار والمبالغ بتتقرأ من إذونات التسليم (ممكن تتغيّر بإعادة التقييم)
   for (const l of await all('SELECT cl.id, dl.qty, dl.unit_price, dl.amount FROM client_certificate_lines cl JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id WHERE cl.cert_id=?', id))
     await run('UPDATE client_certificate_lines SET qty=?, unit_price=?, amount=? WHERE id=?', l.qty, l.unit_price, l.amount, l.id);
-  const gross = r2(num(await val('SELECT COALESCE(SUM(amount),0) FROM client_certificate_lines WHERE cert_id=?', id)));
+  // كارت القوالب: قوالب الشهور المعتمدة (اللي اتقيّدت على تكلفة المبيعات) + نسبة الربح، إيرادها مع المستخلص: مدين العملاء / دائن إيرادات التوريد
+  const mrows = await moldRunsFor(h, id); const moldCost = r2(mrows.reduce((t, x) => t + num(x.mold_cost), 0)); const moldPct = moldCost > 0 ? await profitPct() : 0; const moldAmount = r2(moldCost * (1 + moldPct / 100));
+  await run('UPDATE costing_runs SET mold_cert_id=NULL WHERE mold_cert_id=?', id);
+  for (const x of mrows) await run('UPDATE costing_runs SET mold_cert_id=? WHERE id=?', id, x.id);
+  const gross = r2(num(await val('SELECT COALESCE(SUM(amount),0) FROM client_certificate_lines WHERE cert_id=?', id)) + moldAmount);
   let ded = 0, add = 0; const jl = []; const ar = await acc('acc_ar');
+  if (moldAmount > 0) jl.push(dc(ar, moldAmount, { client_id: h.client_id, project_id: h.project_id }), cr(await acc('acc_revenue'), moldAmount, { project_id: h.project_id }));
   for (const a of await all('SELECT * FROM client_certificate_adjustments WHERE cert_id=? ORDER BY id', id)) {
     const amount = a.method === 'percent' ? r2(gross * num(a.rate) / 100) : r2(num(a.rate));
     await run('UPDATE client_certificate_adjustments SET amount=? WHERE id=?', amount, a.id);
@@ -367,7 +364,7 @@ async function buildCertificate(id) {
     else { add += amount; jl.push(dc(ar, amount, { client_id: h.client_id, project_id: h.project_id }), cr(a.account_id, amount, { project_id: h.project_id })); }
   }
   ded = r2(ded); add = r2(add);
-  await run('UPDATE client_certificates SET gross=?, deductions_total=?, additions_total=?, net=? WHERE id=?', gross, ded, add, r2(gross - ded + add), id);
+  await run('UPDATE client_certificates SET mold_cost=?, mold_pct=?, mold_amount=?, gross=?, deductions_total=?, additions_total=?, net=? WHERE id=?', moldCost, moldPct, moldAmount, gross, ded, add, r2(gross - ded + add), id);
   if (jl.length) await replaceJournal({ date: h.date, source_type: 'certificate', source_id: id, description: `مستخلص ${h.no} — ${await val('SELECT name FROM clients WHERE id=?', h.client_id)}`, lines: jl });
   else await deleteJournals('certificate', id);
 }
@@ -407,10 +404,11 @@ DOCS.client_certificate = {
     }
     await buildCertificate(doc.id);
   },
-  async unpost(cur) { await deleteJournals('certificate', cur.id); await run('DELETE FROM client_certificate_adjustments WHERE cert_id=?', cur.id); },
+  async unpost(cur) { await deleteJournals('certificate', cur.id); await run('UPDATE costing_runs SET mold_cert_id=NULL WHERE mold_cert_id=?', cur.id); await run('DELETE FROM client_certificate_adjustments WHERE cert_id=?', cur.id); },
   async enrich(h) {
     h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id);
     h.adjustments = await all('SELECT * FROM client_certificate_adjustments WHERE cert_id=? ORDER BY id', h.id);
+    h.mold_months = await all('SELECT month, mold_cost FROM costing_runs WHERE mold_cert_id=? ORDER BY month', h.id);
     h.lines = await all(`SELECT cl.*, i.name item_name, n.no note_no, n.date note_date, u.name unit_name FROM client_certificate_lines cl JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id
       JOIN delivery_notes n ON n.id=dl.note_id LEFT JOIN project_items i ON i.id=cl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE cl.cert_id=? ORDER BY n.date, cl.id`, h.id);
   },

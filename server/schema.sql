@@ -613,6 +613,8 @@ CREATE TABLE IF NOT EXISTS costing_runs (        -- تشغيل تكلفة الم
   snapshot TEXT, approved_by INTEGER, approved_at TEXT,
   UNIQUE (month, project_id)
 );
+ALTER TABLE costing_runs ADD COLUMN IF NOT EXISTS mold_cost NUMERIC NOT NULL DEFAULT 0;      -- تكلفة قوالب الشهر (اتقيّدت على تكلفة المبيعات) — بتظهر في كارت القوالب بالمستخلص
+ALTER TABLE costing_runs ADD COLUMN IF NOT EXISTS mold_cert_id INTEGER;                          -- المستخلص اللي خد قوالب الشهر ده
 CREATE TABLE IF NOT EXISTS costing_run_items (   -- قيمة كل بند تام اتحسب في التشغيل (بتدخل مخزن التام)
   id SERIAL PRIMARY KEY,
   run_id INTEGER NOT NULL REFERENCES costing_runs(id) ON DELETE CASCADE,
@@ -659,6 +661,9 @@ CREATE TABLE IF NOT EXISTS client_certificates ( -- مستخلص العميل
   notes TEXT, status TEXT NOT NULL DEFAULT 'posted',
   created_by INTEGER, created_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
 );
+ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_cost NUMERIC NOT NULL DEFAULT 0;     -- كارت القوالب: التكلفة + نسبة الربح = المبلغ
+ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_pct NUMERIC NOT NULL DEFAULT 0;
+ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_amount NUMERIC NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS client_certificate_lines (
   id SERIAL PRIMARY KEY,
   cert_id INTEGER NOT NULL REFERENCES client_certificates(id) ON DELETE CASCADE,
