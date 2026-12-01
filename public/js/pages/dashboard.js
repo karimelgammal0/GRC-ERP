@@ -6,7 +6,7 @@ function quickAccessCard() {
   const draw = () => {
     const cat = APP.catalog(); const byKey = Object.fromEntries(cat.map((c) => [c.key, c]));
     const keys = (savedShortcuts() ?? DEFAULT_SHORTCUTS).map((k) => k.replace(/^sales\/fg-stock/, 'production/fg-stock').replace(/^finance\/(expenses|custody|other)(?=\?|$)/, 'finance/vouchers')); const items = keys.map((k) => byKey[k]).filter(Boolean);
-    host.replaceChildren(items.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } }, items.map((c) => h('a.btn' + (c.isNew ? '.primary' : ''), { href: c.href }, (c.isNew ? '＋ ' : '') + c.label.replace(/^＋\s*/, ''))))
+    host.replaceChildren(items.length ? h('div.shortcuts', items.map((c) => h('a.btn' + (c.isNew ? '.primary' : ''), { href: c.href }, (c.isNew ? '＋ ' : '') + c.label.replace(/^＋\s*/, ''))))
       : h('div.empty-state', 'لا توجد اختصارات — اضغط «تخصيص» لإضافة الصفحات والأزرار اللي بتستخدمها كتير'));
   };
   const edit = () => {
@@ -45,7 +45,7 @@ function globalSearch() {
   const box = h('div', { style: { position: 'relative', maxWidth: '640px', margin: '0 auto 14px' } });
   const list = h('div', { style: { display: 'none', position: 'absolute', insetInline: '0', top: '100%', zIndex: '30', background: 'var(--card, #fff)', border: '1px solid var(--line, #e2e8f0)', borderRadius: '12px', boxShadow: '0 8px 24px rgba(0,0,0,.12)', maxHeight: '60vh', overflow: 'auto', marginTop: '4px' } });
   let seq = 0, timer = null, items = [];
-  const input = h('input.search', { type: 'search', placeholder: '🔍 ابحث في البرنامج: صفحة، مستند (رقم)، صنف، مشروع، مورد، عامل…', style: { width: '100%', fontSize: '15px', padding: '11px 14px' } });
+  const input = h('input.search', { type: 'search', placeholder: window.matchMedia('(max-width: 900px)').matches ? '🔍 ابحث: صفحة، مستند، صنف، مشروع…' : '🔍 ابحث في البرنامج: صفحة، مستند (رقم)، صنف، مشروع، مورد، عامل…', style: { width: '100%', fontSize: '15px', padding: '11px 14px' } });
   const hide = () => { list.style.display = 'none'; };
   const draw = (rows, q) => {
     items = rows;

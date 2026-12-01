@@ -223,7 +223,7 @@ export const statusBadge = (s) => ({ posted: badge('معتمد', 'ok'), void: ba
 // ---------- صفحات ----------
 export function pageHead(title, ...actions) { return h('div.page-head', h('h2', title), h('span.grow'), actions); }
 export function card(title, ...body) { return h('section.card', title ? h('h3', title) : null, body); }
-export function kpi(label, value, sub, kind) { return h('div.kpi' + (kind ? '.' + kind : ''), h('small', label), h('b', value), sub ? h('em', sub) : null); }
+export function kpi(label, value, sub, kind) { return h('div.kpi' + (kind ? '.' + kind : ''), h('small', label), h('b', value), sub ? h('em', typeof sub === 'string' && sub.includes(' · ') ? sub.split(' · ').map((x) => h('span.sub', x)) : sub) : null); }
 export function filterBar(fields, onRun, init = {}) {
   let refresh = () => {};
   // أي استعلام فيه من/إلى تاريخ: الافتراضي من أول الشهر لحد النهارده (إلا لو الشاشة حددت غير كده)
@@ -232,8 +232,11 @@ export function filterBar(fields, onRun, init = {}) {
   // حقول لها showIf(values) تظهر/تختفي حسب باقي الفلاتر
   refresh = () => { const vals = f.values(); for (const x of fields) if (x.showIf) { const lab = f.inputs[x.k]?.closest('label'); const on = x.showIf(vals); if (lab) lab.style.display = on ? '' : 'none'; if (!on) f.set(x.k, null); } };
   setTimeout(refresh, 0);
-  const run = guard(async () => onRun(f.values()));
-  const bar = h('div.filters', f.el, h('button.btn.primary', { onclick: run }, 'عرض'));
+  const mobile = () => window.matchMedia('(max-width: 900px)').matches;
+  const collapsible = fields.length >= 3;   // الموبايل: الفلاتر مطويّة افتراضياً عشان النتيجة تبان من أول الشاشة
+  const toggle = h('button.btn.filter-toggle', { type: 'button', onclick: () => { bar.classList.toggle('collapsed'); toggle.textContent = bar.classList.contains('collapsed') ? '🔎 تصفية ▾' : '🔎 تصفية ▴'; } }, '🔎 تصفية ▾');
+  const run = guard(async () => { await onRun(f.values()); if (collapsible && mobile()) { bar.classList.add('collapsed'); toggle.textContent = '🔎 تصفية ▾'; } });
+  const bar = h('div.filters' + (collapsible ? '.collapsible.collapsed' : ''), collapsible ? toggle : null, f.el, h('button.btn.primary.filter-run', { onclick: run }, 'عرض'));
   bar.values = f.values; bar.run = run; bar.set = f.set;
   bar.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
   return bar;
