@@ -21,8 +21,12 @@ export async function addMove(m) {
 export async function recost(warehouse_id, material_id) {
   const moves = await all(`SELECT * FROM stock_moves WHERE warehouse_id=? AND material_id=? ORDER BY date, ord, id`, warehouse_id, material_id);
   const allowNeg = await getSetting('allow_negative_stock', '0') === '1';
-  const upd = async (id, value, unit, bq, bv, av) =>
-    await run('UPDATE stock_moves SET value=?, unit_cost=?, bal_qty=?, bal_value=?, avg_cost=? WHERE id=?', value, unit, bq, bv, av, id);
+  // بنكتب بس الحركات اللي قيمها اتغيّرت فعلاً — إعادة التقييم بتعدّي على كل تاريخ الصنف، ومعظمه ما بيتغيرش (كل UPDATE = رحلة للداتابيز)
+  const same = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-9;
+  const upd = async (m, value, unit, bq, bv, av) => {
+    if (same(m.value, value) && same(m.unit_cost, unit) && same(m.bal_qty, bq) && same(m.bal_value, bv) && same(m.avg_cost, av) && m.bal_qty !== null && m.bal_qty !== undefined) return;
+    await run('UPDATE stock_moves SET value=?, unit_cost=?, bal_qty=?, bal_value=?, avg_cost=? WHERE id=?', value, unit, bq, bv, av, m.id);
+  };
   let q = 0, v = 0, lastAvg = 0;
   const changed = [];
   for (const m of moves) {
@@ -46,7 +50,7 @@ export async function recost(warehouse_id, material_id) {
     if (q > EPS) lastAvg = v / q;
     const unit = m.qty > 0 ? r4(value / m.qty) : 0;
     if (m.cost_mode === 'avg' && Math.abs(value - m.value) > 0.004) changed.push({ ...m, new_value: value });
-    await upd(m.id, value, unit, q, v, q > EPS ? r4(v / q) : r4(lastAvg));
+    await upd(m, value, unit, q, v, q > EPS ? r4(v / q) : r4(lastAvg));
   }
   await run(`INSERT INTO material_stock(warehouse_id,material_id,qty,value,avg_cost) VALUES(?,?,?,?,?)
        ON CONFLICT(warehouse_id,material_id) DO UPDATE SET qty=excluded.qty, value=excluded.value, avg_cost=excluded.avg_cost`,
