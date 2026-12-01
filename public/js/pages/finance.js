@@ -61,7 +61,7 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
   const listMulti = kinds.length > 1; const multi = listMulti && !newKind; const LEGACY = new Set(['receipt', 'payment_other', 'expense', 'supplier_payment']); const kindOpts = () => kinds.map((k) => [k, META.voucher_kinds[k] + (unified ? (LEGACY.has(k) ? ' (قديم)' : '') : newKind && LEGACY.has(k) ? ' (قديم)' : '')]);
   const amountCol = { k: 'amount', l: 'المبلغ', num: true, fmt: (v) => fmt(v) };
   return docScreen({
-    type: 'voucher', perm, title, ...(unified ? { newButtons: [{ label: 'صرف', init: { kind: 'disbursement' } }, { label: 'قبض', init: { kind: 'collection' } }, { label: 'تحويل', init: { kind: 'transfer' } }, { label: 'صرف أجور', init: { kind: 'wage_payment' } }] } : {}),
+    type: 'voucher', perm, title, ...(unified ? { newButtons: [{ label: 'صرف', init: { kind: 'disbursement' } }, { label: 'قبض', init: { kind: 'collection' } }, { label: 'تحويل', init: { kind: 'transfer' } }] } : {}),
     ...(unified ? { canCreate: () => can('finance.expenses.create') || can('finance.other.create') || can('finance.custody.create') || can('finance.wages.create') } : {}), noun, newLabel, note, fixed: only ? { only } : listMulti ? {} : { kind: kinds[0] },
     get filters() { return [...(listMulti ? [{ k: 'kind', l: 'النوع', t: 'select', options: [['', 'الكل'], ...kindOpts()] }] : []), ...(unified ? [{ k: 'src_kind', l: 'جهة الصرف', t: 'select', options: [['', 'الكل'], ['treasury', 'خزينة'], ['bank', 'بنك'], ['custody', 'عهدة']] },
           { k: 'treasury_id', l: 'الخزينة', t: 'fk', ref: 'treasuries', filter: (x) => x.type !== 'bank', showIf: (v) => v.src_kind === 'treasury' },
@@ -182,7 +182,7 @@ function extraPanel(ctx) {
 
 const TRANSFER_KINDS = ['transfer', 'custody_issue', 'custody_return'];
 export const vouchersPage = voucherScreen({ perm: null, unified: true, title: 'سندات القبض والصرف', noun: 'سند', kinds: ['disbursement', 'collection', 'transfer', 'custody_issue', 'custody_return', 'wage_payment'], srcLabel: 'جهة الصرف',
-  note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور: زرار «صرف أجور» هنا، أو زرار «صرف» جنب المتبقي في اليوميات والرواتب الشهرية.' });
+  note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور بيتم من زرار «صرف» جنب المتبقي في «يوميات العمالة» و«الرواتب الشهرية».' });
 
 // ---------------- أرصدة الخزن والعهد + كشوف الحساب ----------------
 export async function treasuriesPage(root) {
