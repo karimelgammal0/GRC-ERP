@@ -27,7 +27,7 @@ const NAV = [
     ['treasuries', 'أرصدة الخزن والعهد', fin.treasuriesPage], ['vouchers', 'سندات القبض والصرف', fin.vouchersPage],
     ['wages', 'صرف الأجور', fin.wagePaymentsPage],
     ['custody-statement', 'كشف حساب عهد', fin.custodyStatementPage], ['treasury-statement', 'كشف خزينة', fin.treasuryStatementPage, true]] },
-  { id: 'costs', ico: '∑', title: 'التكاليف', items: [['month-close', 'اعتماد الشهر', cst.monthClosePage], ['unit-cost', 'تكلفة المتر', cst.unitCostPage], ['history', 'سجل أسعار المتر', cst.historyPage], ['control', 'مراقبة التكاليف', cst.controlPage], ['projects-cost', 'تكاليف مشروعات', cst.projectsCostPage], ['config', 'ربط المراحل والمواد', cst.configPage]] },
+  { id: 'costs', ico: '∑', title: 'التكاليف', items: [['month-close', 'اعتماد تكاليف المشروعات', cst.monthClosePage], ['unit-cost', 'تكلفة المتر', cst.unitCostPage], ['history', 'سجل أسعار المتر', cst.historyPage], ['control', 'مراقبة التكاليف', cst.controlPage], ['config', 'ربط المراحل والمواد', cst.configPage]] },
   { id: 'production', ico: '▤', title: 'الإنتاج التام', items: [['log', 'سجل الإنتاج التام', sal.productionLogPage], ['quantities', 'كميات الإنتاج التام', rep.productionQtyPage], ['fg-stock', 'مخزن المنتجات التامة', sal.fgStockPage]] },
   { id: 'sales', ico: '⇄', title: 'المبيعات والمستخلصات', items: [['deliveries', 'إذونات التسليم', sal.deliveriesPage], ['certificates', 'مستخلصات العملاء', sal.certificatesPage],
     ['client-balances', 'أرصدة العملاء وأعمار الديون', rep.clientBalancesPage], ['client-statement', 'كشف حساب عميل', rep.clientStatementPage], ['profitability', 'ربحية المشروعات', rep.profitabilityPage]] },

@@ -166,24 +166,14 @@ export async function historyPage(root) {
   bar.run();
 }
 
-// ---------- تكاليف مشروعات: تكلفة المنتج التام لكل مشروع وشهر ----------
+// ---------- تكلفة المنتج التام لكل مشروع (جزء من شاشة اعتماد تكاليف المشروعات) ----------
 const RUN_ST = { new: ['لم يُحسب', ''], draft: ['مسودة', 'warn'], approved: ['معتمد', 'ok'] };
-export async function projectsCostPage(root, params = {}) {
-  const host = h('div');
-  const overview = async (v) => {
-    const rows = await GET('/costs/runs', { month: v.month });
-    host.replaceChildren(h('div.kpis', kpi('مشروعات فيها إنتاج تام', String(rows.length), v.month), kpi('معتمد', String(rows.filter((r) => r.status === 'approved').length)), kpi('لسه ما اتعتمدش', String(rows.filter((r) => r.status !== 'approved').length), '', rows.some((r) => r.status !== 'approved') ? 'warn' : '')),
-      h('div.note', 'آخر الشهر: اعتمد سعر المتر الأول من «تكلفة المتر»، وبعدها اعتمد تكلفة كل مشروع هنا. قيمة التام = سعر المتر × الأمتار التامة + نصيبه من غير المباشر، وبتتوزع على بنوده. القوالب بتتقيّد شهرياً على تكلفة المبيعات وبتظهر كارت مستقل في المستخلص.'),
-      table({ name: 'تكاليف-مشروعات', rows, onRow: (r) => detail(v.month, r.project_id), empty: 'لا يوجد إنتاج تام مسجّل في الشهر ده',
-        cols: [{ k: 'project_name', l: 'المشروع', render: (r) => h('b', r.project_name) }, { k: 'qty', l: 'القطع', num: true, fmt: (n) => fq(n) }, { k: 'meters', l: 'الأمتار التامة', num: true, fmt: (n) => fq(n) },
-          { k: 'status', l: 'الحالة', render: (r) => badge(RUN_ST[r.status][0], RUN_ST[r.status][1]), text: (r) => RUN_ST[r.status][0] }, { k: 'total', l: 'تكلفة المشروع', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }, { k: 'per_meter', l: 'تكلفة المتر', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }] }));
-  };
-  const detail = guard(async (month, projectId) => {
-    const r = await GET('/costs/run', { month, project_id: projectId });
-    const approved = r.status === 'approved';
-    const P = r.parts || {};
-    const back = h('a', { href: '#', onclick: (e) => { e.preventDefault(); fb.run(); root.replaceChildren(pageHead('تكاليف مشروعات'), fb, host); } }, '← تكاليف مشروعات');
-    host.replaceChildren(h('div.crumb', back),
+async function runDetailNodes(month, projectId, onBack) {
+  const r = await GET('/costs/run', { month, project_id: projectId });
+  const approved = r.status === 'approved';
+  const P = r.parts || {};
+  const back = h('a', { href: '#', onclick: (e) => { e.preventDefault(); onBack(); } }, '← اعتماد تكاليف المشروعات');
+  return [h('div.crumb', back),
       h('div.kpis', kpi('المشروع', r.project_name, month), kpi('الحالة', RUN_ST[r.status || 'new'][0], approved ? r.approved_at || '' : '', approved ? '' : 'warn'), kpi('الأمتار التامة', fq(r.total_meters)), r.total ? kpi('تكلفة المشروع', fmt(r.total), `تكلفة المتر ${fmt(r.per_meter)}`) : null),
       ...(r.problems || []).map((p) => h('div.note.bad', '⚠ ' + p)),
       r.items?.length ? card('توزيع التكلفة على البنود التامة', table({ name: `تكلفة-تامة-${month}`, compact: true, search: false, rows: r.items,
@@ -192,82 +182,10 @@ export async function projectsCostPage(root, params = {}) {
         foot: (c) => (c.k === 'value' ? fmt(r.total) : c.k === 'name' ? 'الإجمالي' : '') })) : null,
       r.parts ? card('مكونات تكلفة المشروع', h('div.kpis', kpi('صب بسعر المتر', fmt(P.pool_cast)), kpi('تشطيب بسعر المتر', fmt(P.pool_finish)), kpi('قوالب الشهر', fmt(P.mold), 'تكلفة مبيعات الشهر — خارج قيمة البنود'), kpi('غير مباشر محمّل', fmt(P.indirect), `${fq((P.indirect_share || 0) * 100)}% من ${fmt(P.indirect_pool)}`))) : null,
       r.credits?.length ? card('القيد اللي هيتعمل عند الاعتماد', table({ name: 'قيد-التحميل', compact: true, search: false, rows: [{ name: 'من ح/ مخزن المنتجات التامة', amount: r.total }, ...(r.mold_cost > 0 ? [{ name: 'من ح/ تكلفة المبيعات — قوالب الشهر', amount: r.mold_cost }] : []), ...[...(r.mold_credits || []), ...r.credits].map((c) => ({ name: `إلى ${nameOf('accounts', c.account_id) || ''} — ${c.label}`, amount: c.amount }))],
-        cols: [{ k: 'name', l: 'البيان' }, { k: 'amount', l: 'المبلغ', num: true, fmt: (n) => fmt(n) }] })) : null);
-  });
-  const fb = filterBar([{ k: 'month', l: 'الشهر', t: 'month' }], overview, { month: params.month || curMonth() });
-  root.replaceChildren(pageHead('تكاليف مشروعات'), fb, host); fb.run();
-  if (params.project_id) detail(params.month || curMonth(), Number(params.project_id));
+        cols: [{ k: 'name', l: 'البيان' }, { k: 'amount', l: 'المبلغ', num: true, fmt: (n) => fmt(n) }] })) : null];
 }
 
-// ---------- توزيع التكاليف غير المباشرة (شهري) — قبل اعتماد سعر المتر ----------
-/** تفاصيل مجمّع التكاليف غير المباشرة (بتتعرض جوه «اعتماد الشهر») */
-function allocDetails(a) {
-  const approved = a.status === 'approved';
-  return h('details.alloc-details', h('summary', 'تفاصيل التكاليف غير المباشرة ' + (a.total ? `(${fmt(a.total)})` : '')),
-    h('div.note', 'المجمّع (أجور غير مباشرة + مصروفات تشغيل غير مباشرة + مواد تشغيل) مابيتوزعش على المراحل: بيتحمّل على المشروعات عند اعتماد تكلفة كل مشروع بنسبة إجمالي تكلفته (أمتاره × سعر النوع + قوالبه)، وبعدين على بنوده بنسبة تكلفة البند.'),
-      ...(a.problems || []).map((p) => h('div.note.bad', '⚠ ' + p)),
-      approved && a.drift !== null && a.drift !== undefined ? h('div.note.bad', `تنبيه: التكاليف غير المباشرة اتغيّرت بعد الاعتماد (الحالي ${fmt(a.drift)} مقابل المعتمد ${fmt(a.total)}) — أعد فتح التوزيع لو عايز تحدّثه.`) : null,
-      h('div.kpis', kpi('إجمالي غير المباشر الموزَّع', fmt(a.total)), kpi('عدد البنود', String((a.pool || []).length))),
-      card('المصدر — دائن (حسابات المصروف غير المباشر)', table({ name: 'مصدر-التوزيع', search: false, compact: true, rows: a.pool || [], empty: 'لا توجد تكاليف غير مباشرة في الشهر ده',
-        cols: [{ k: 'name', l: 'البند' }, { k: 'account_id', l: 'الحساب', render: (r) => nameOf('accounts', r.account_id), text: (r) => nameOf('accounts', r.account_id) }, { k: 'amount', l: 'المبلغ', num: true, fmt: (v) => fmt(v) }],
-        foot: (c) => (c.k === 'name' ? 'الإجمالي' : c.k === 'amount' ? fmt(a.total) : '') })),
-      (a.reclass || []).length ? card('المواد المضافة للخلطة (محسوبة بالمعيار وبتتخصم من مواد التشغيل غير المباشر)', table({ name: 'نقل-GRG', search: false, compact: true, rows: a.reclass,
-        cols: [{ k: 'kind', l: 'النوع' }, { k: 'name', l: 'الصنف' }, { k: 'to_stage_id', l: 'إلى مرحلة', render: (r) => nameOf('stages', r.to_stage_id), text: (r) => nameOf('stages', r.to_stage_id) }, { k: 'qty', l: 'الكمية', num: true, fmt: (v) => fq(v) }, { k: 'amount', l: 'القيمة', num: true, fmt: (v) => fmt(v) }] })) : null
-  );
-}
-
-// ---------- مراقبة التكاليف: عرض ومقارنة فقط (مالهاش أي أثر على التكلفة) ----------
-const LV = { ok: ['سليم', 'ok'], warn: ['راجع الفرد', 'warn'], bad: ['انحراف كبير', 'bad'], na: ['—', ''] };
-const pctTxt = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${fq(v)}%`);
-export async function controlPage(root, params = {}) {
-  const host = h('div'); let data = null, kind = params.kind || '';
-  const fb = filterBar([{ k: 'from', l: 'من شهر', t: 'month', req: 1 }, { k: 'to', l: 'إلى شهر', t: 'month', req: 1 }], async (v) => { data = await GET('/costs/control', { from: v.from, to: v.to }); draw(); },
-    { from: today().slice(0, 4) + '-01', to: curMonth() });
-  const showProjects = guard(async (r) => {
-    const d = await GET('/costs/control/projects', { month: r.month, kind: r.kind });
-    box.replaceChildren(card(`المشروعات — ${r.kind} — ${r.month}`,
-      h('div.note', `الكمية المبررة = المتر التام المسجّل للمشروع مقسوم على الفرد المُدخل (${fq(d.spread)} ${d.rate_unit}). الزيادة = المصروف فعلاً − المبررة: كل ما زادت يبقى المشروع بياخد أساس أكتر من أمتاره، أو في تسجيل إنتاج ناقص.`),
-      table({ name: `مراقبة-مشروعات-${r.kind}-${r.month}`, compact: true, search: false, rows: d.rows, empty: 'لا توجد بيانات للمشروعات في الشهر ده',
-        cols: [{ k: 'project_name', l: 'المشروع', render: (x) => h('b', x.project_name) }, { k: 'pieces', l: 'القطع', num: true, fmt: (n) => (n ? fq(n) : '') }, { k: 'recorded', l: 'المتر المسجّل', num: true, fmt: (n) => (n ? fq(n) : '') },
-          { k: 'qty', l: `المصروف (${d.unit_short})`, num: true, fmt: (n) => fq(n) }, { k: 'expected', l: 'المبررة بالفرد المُدخل', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
-          { k: 'excess', l: 'الزيادة / (النقص)', num: true, fmt: (n) => (n === null ? '—' : fq(n)) }, { k: 'excess_pct', l: '%', num: true, fmt: pctTxt },
-          { k: 'implied', l: `الفرد الفعلي (${d.rate_unit})`, num: true, fmt: (n) => (n === null ? '—' : fq(n)) }] })));
-    box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-  });
-  const box = h('div');
-  const draw = () => {
-    const rows = data.rows.filter((r) => !kind || r.kind === kind); const sug = data.suggestions.filter((s) => !kind || s.kind === kind);
-    const tabs = h('div', { style: { display: 'flex', gap: '8px', margin: '4px 0 10px', flexWrap: 'wrap' } }, ['', ...data.kinds].map((k) => h('button.btn.sm' + (k === kind ? '.primary' : ''), { onclick: () => { kind = k; box.replaceChildren(); draw(); } }, k || 'كل الأنواع')));
-    const months = [...new Set(rows.map((r) => r.month))].sort(); const one = kind && rows.filter((r) => r.spread > 0 || r.implied);
-    const tot = rows.filter((r) => r.absorption !== null).reduce((t, r) => t + r.absorption, 0);
-    const cnt = (l) => rows.filter((r) => r.level === l).length;
-    host.replaceChildren(tabs,
-      h('div.note', `شاشة عرض ومقارنة فقط ومالهاش أي أثر على التكلفة. الفرد المفروض = المتر التام المسجّل ÷ كمية الأساس المصروفة (GRP: العكس). الفرق المقبول ±${data.tolerance}%.`),
-      h('div.kpis', kpi('فروق الامتصاص (الفترة)', fmt(tot), tot > 0 ? 'المحسوب أكبر من المسجّل: التكلفة المتبقية بتتحمّل «فروق إنتاج»' : tot < 0 ? 'المسجّل أكبر من المحسوب' : '', Math.abs(tot) > 0.5 ? 'warn' : ''),
-        kpi('شهور سليمة', String(cnt('ok'))), kpi('تحتاج مراجعة', String(cnt('warn')), '', cnt('warn') ? 'warn' : ''), kpi('انحراف كبير', String(cnt('bad')), `أكتر من ${data.warn}%`, cnt('bad') ? 'bad' : ''),
-        kpi('بيانات ناقصة', String(rows.filter((r) => r.problems.length).length), '', rows.some((r) => r.problems.length) ? 'warn' : '')),
-      sug.length ? card('الفرد المقترح لكل نوع (متوسط مرجّح لآخر 3 شهور فيها استهلاك وإنتاج)', table({ name: 'فرد-مقترح', compact: true, search: false, rows: sug,
-        cols: [{ k: 'kind', l: 'النوع', render: (r) => h('b', r.kind) }, { k: 'rate_unit', l: 'الوحدة' }, { k: 'current', l: 'الفرد المُدخل (آخر شهر)', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
-          { k: 'suggested', l: 'المفروض / المقترح', num: true, fmt: (n) => (n === null ? '—' : fq(n)) }, { k: 'diff_pct', l: 'الفرق', num: true, fmt: pctTxt },
-          { k: 'months', l: 'الشهور المحسوبة', render: (r) => r.months.join(' ، '), text: (r) => r.months.join(' ') },
-          { k: 'verdict', l: 'التقييم', render: (r) => { const lv = r.diff_pct === null ? 'na' : Math.abs(r.diff_pct) <= data.tolerance ? 'ok' : Math.abs(r.diff_pct) <= data.warn ? 'warn' : 'bad'; return badge(LV[lv][0], LV[lv][1]); }, text: (r) => (r.diff_pct === null ? '' : Math.abs(r.diff_pct) <= data.tolerance ? 'سليم' : 'راجع') }] })) : null,
-      h('div.chart-grid',
-        kind && months.length ? card(`الفرد المُدخل مقابل الفعلي — ${kind}`, lineChart(months, [{ name: 'المُدخل', values: months.map((m) => rows.find((r) => r.month === m)?.spread || null) }, { name: 'الفعلي (المفروض)', values: months.map((m) => rows.find((r) => r.month === m)?.implied ?? null) }], { fmtV: (v) => fq(v) })) : card('الفرد المُدخل مقابل الفعلي', h('div.note', 'اختر نوع منتج من الأزرار فوق عشان يظهر الرسم (كل نوع له وحدة فرد مختلفة).')),
-        card('فروق الامتصاص بالقيمة (شهر × نوع)', barChart(rows.filter((r) => r.absorption).map((r) => ({ label: `${r.month} ${r.kind}`, value: r.absorption })), { max: 12 }))),
-      one && months.length > 1 ? card(`سعر المتر: المُعتمد مقابل لو الفرد = الفعلي — ${kind}`, lineChart(months, [{ name: 'سعر المتر بالفرد المُدخل', values: months.map((m) => rows.find((r) => r.month === m)?.price ?? null) }, { name: 'سعر المتر بالفرد الفعلي', values: months.map((m) => rows.find((r) => r.month === m)?.price_if_implied ?? null) }])) : null,
-      table({ name: 'مراقبة-التكاليف', rows, compact: true, onRow: (r) => showProjects(r), empty: 'لا توجد بيانات في الفترة دي',
-        cols: [{ k: 'month', l: 'الشهر' }, { k: 'kind', l: 'النوع' }, { k: 'status', l: 'سعر المتر', render: (r) => (r.status === 'approved' ? badge('معتمد', 'ok') : badge(r.status === 'draft' ? 'مسودة' : 'لم يُحفظ', 'warn')), text: (r) => (r.status === 'approved' ? 'معتمد' : 'مسودة') },
-          { k: 'qty', l: 'المصروف (أساس)', num: true, fmt: (n) => fq(n) }, { k: 'spread', l: 'الفرد المُدخل', num: true, fmt: (n) => (n ? fq(n) : '—') }, { k: 'implied', l: 'الفرد المفروض', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
-          { k: 'computed', l: 'المتر المحسوب', num: true, fmt: (n) => fq(n) }, { k: 'recorded', l: 'المتر المسجّل', num: true, fmt: (n) => fq(n) }, { k: 'meters_diff', l: 'فرق المتر', num: true, fmt: (n) => (n === null ? '—' : fq(n)) },
-          { k: 'dev_pct', l: 'الانحراف', num: true, fmt: pctTxt }, { k: 'level', l: 'التقييم', render: (r) => badge(LV[r.level][0], LV[r.level][1]), text: (r) => LV[r.level][0] },
-          { k: 'price', l: 'سعر المتر', num: true, fmt: blank }, { k: 'price_if_implied', l: 'سعره بالفرد الفعلي', num: true, fmt: blank }, { k: 'absorption', l: 'فرق الامتصاص', num: true, fmt: blank },
-          { k: 'problems', l: 'ملاحظات', render: (r) => (r.problems.length ? h('span', { style: { color: 'var(--bad)' } }, r.problems.join(' — ')) : ''), text: (r) => r.problems.join(' ') }] }),
-      h('div.hint', 'اضغط على أي صف عشان تشوف المشروعات: مين بياخد أساس أكتر من أمتاره المسجّلة.'), box);
-  };
-  root.replaceChildren(pageHead('مراقبة التكاليف'), fb, host); fb.run();
-}
-
-// ---------- اعتماد الشهر: نقطة اعتماد واحدة لكل خطوات التكلفة ----------
+// ---------- اعتماد تكاليف المشروعات: نقطة اعتماد واحدة لكل خطوات التكلفة ----------
 const STATE = { open: ['لم يُعتمد', 'warn'], partial: ['معتمد جزئياً — راجع إعادة الفتح', 'bad'], closed: ['معتمد ومقفول', 'ok'] };
 const STEP = { approved: ['معتمد', 'ok'], draft: ['مسودة', 'warn'], new: ['لم يبدأ', ''] };
 export async function monthClosePage(root, params = {}) {
@@ -278,8 +196,13 @@ export async function monthClosePage(root, params = {}) {
       h('div.note', 'نعم: يتم الاعتماد بالترتيب (توزيع غير المباشر ← سعر المتر لكل نوع ← تكلفة كل مشروع). لا: الاعتماد لا يتم.')),
       buttons: [{ label: 'نعم', cls: 'ok', onClick: () => { resolve(true); }, close: true }, { label: 'لا', cls: 'danger', onClick: () => { resolve(false); }, close: true }] });
   });
+  const showRun = guard(async (month, projectId) => {
+    const nodes = await runDetailNodes(month, projectId, () => fb.run());
+    host.replaceChildren(...nodes);
+  });
   const load = async (month) => {
     const s = await GET('/costs/month', { month }); const reload = () => load(month);
+    const runs = can('costs.month-close') ? await GET('/costs/runs', { month }).catch(() => []) : [];
     const alloc = s.alloc.needed ? await GET('/costs/alloc', { month }).catch(() => null) : null;
     const st = STATE[s.state];
     host.replaceChildren(
@@ -291,10 +214,15 @@ export async function monthClosePage(root, params = {}) {
           ...s.kinds.map((k) => ({ step: `سعر المتر — ${k.kind}`, st: k.status, detail: `${fq(k.meters)} م² مسجّل — الفرد ${k.spread ? fq(k.spread) : 'لم يُدخل'}` })),
           ...s.projects.map((p) => ({ step: `تكلفة مشروع ${p.project_name}`, st: p.status, detail: `${fq(p.meters)} م²${p.total ? ' — ' + fmt(p.total) : ''}` }))],
         cols: [{ k: 'step', l: 'الخطوة', render: (r) => h('b', r.step) }, { k: 'st', l: 'الحالة', render: (r) => (r.st === 'na' ? badge('غير مطلوب', '') : badge(...(STEP[r.st] || STEP.new))), text: (r) => (STEP[r.st] || ['—'])[0] }, { k: 'detail', l: 'تفاصيل' }] })),
+      card('تكلفة المنتج التام لكل مشروع', h('div', h('div.note', 'قيمة التام = سعر المتر × الأمتار التامة + نصيب المشروع من غير المباشر، وبتتوزع على بنوده. القوالب بتتقيّد شهرياً على تكلفة المبيعات وبتظهر كارت مستقل في المستخلص. اضغط على مشروع لتفاصيله.'),
+        table({ name: 'تكاليف-مشروعات', rows: runs, onRow: (r) => showRun(month, r.project_id), empty: 'لا يوجد إنتاج تام مسجّل في الشهر ده',
+          cols: [{ k: 'project_name', l: 'المشروع', render: (r) => h('b', r.project_name) }, { k: 'qty', l: 'القطع', num: true, fmt: (n) => fq(n) }, { k: 'meters', l: 'الأمتار التامة', num: true, fmt: (n) => fq(n) },
+            { k: 'status', l: 'الحالة', render: (r) => badge(RUN_ST[r.status][0], RUN_ST[r.status][1]), text: (r) => RUN_ST[r.status][0] }, { k: 'total', l: 'تكلفة المشروع', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }, { k: 'per_meter', l: 'تكلفة المتر', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }] }))),
       alloc ? card('التكاليف غير المباشرة', allocDetails(alloc)) : null,
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '14px 0' } },
         s.state !== 'closed' && can('costs.month-close.approve') ? h('button.btn.primary', { disabled: !!s.problems.length, onclick: guard(async () => { if (!(await askRecorded(month))) return; await POST('/costs/month/approve', { month, all_recorded: true }); toast('تم اعتماد الشهر'); await reload(); }) }, '✔ اعتماد الشهر') : null,
         s.state !== 'open' && can('costs.month-close.reopen') ? h('button.btn.danger', { onclick: guard(async () => { if (await confirmBox('إعادة فتح الشهر بتلغي اعتماد التكلفة بالكامل (قيود وحركات مخزن التام) — مش هتنفع لو في تسليمات مبنية عليها.', 'إعادة فتح', true)) { await POST('/costs/month/reopen', { month }); toast('اتفتح'); await reload(); } }) }, 'إعادة فتح الشهر') : null));
   };
-  root.replaceChildren(pageHead('اعتماد الشهر'), fb, host); fb.run();
+  root.replaceChildren(pageHead('اعتماد تكاليف المشروعات'), fb, host); fb.run();
+  if (params.project_id) showRun(params.month || curMonth(), Number(params.project_id));
 }
