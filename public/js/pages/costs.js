@@ -16,8 +16,9 @@ function stageTable(b, { perBag = false, bags = 0, perCol = 'معيار الشي
     { k: 'l', name: 'المرتبات الشهرية', amount: b.labor_monthly },
     ...(b.expense ? [{ k: 'l', name: 'مصروفات مباشرة على المرحلة', amount: b.expense }] : []),
     ...(b.auto_additives ? [{ k: 'l', name: 'مواد مضافة محسوبة تلقائياً (من الغير مباشر)', amount: b.auto_additives }] : []),
+    ...(b.transferred ? [{ k: 'l', name: (b.transferred < 0 ? 'تكلفة منقولة لمراحل تانية (توزيع بنسبة البوليستر)' : 'نصيب من تكلفة جيلي كوت (بنسبة البوليستر)') + (b.preview ? ' — معاينة لحد الاعتماد' : ''), amount: b.transferred }] : []),
     { k: 'g', name: `إجمالي تكلفة مرحلة ${b.name}`, amount: b.total },
-    { k: 'g', name: `تكلفة المتر المسطح — ${b.name}`, amount: b.per_m2, bold: true },
+    ...(b.per_m2 !== undefined ? [{ k: 'g', name: `تكلفة المتر المسطح — ${b.name}`, amount: b.per_m2, bold: true }] : []),
   ];
   const cols = [{ k: 'name', l: 'البند', render: (r) => (r.k === 'm' ? matLink(r.material_id, r.name) : r.name), text: (r) => r.name }, { k: 'unit', l: 'الوحدة' }, { k: 'qty', l: 'الكمية', num: true, fmt: (v) => fq(v) }];
   if (perBag) cols.push({ k: 'per_bag', l: perCol, num: true, fmt: (v) => (v === null || v === undefined ? '' : fq(Math.round(v * 10000) / 10000)) });
@@ -80,6 +81,18 @@ export async function configPage(root, params = {}) {
   await load();
 }
 
+// كارت جيلي كوت GRP: تكلفة المرحلة + جدول توزيعها على القوالب وصب/تشطيب GRP بنسبة البوليستر
+function gelCard(g) {
+  if (!g?.block) return null;
+  const tg = g.targets || [];
+  const dist = tg.length ? table({ name: 'توزيع جيلي كوت', search: false, compact: true, rows: tg, foot: (c) => (c.k === 'where' ? 'الإجمالي' : c.k === 'qty' ? fq(g.poly_total) : c.k === 'pct' ? '100%' : c.k === 'amount' ? fmt(g.total) : ''),
+    cols: [{ k: 'where', l: 'المرحلة المستلمة', render: (r) => (r.kind === 'mold' ? `القوالب — ${r.project_id ? nameOf('projects', r.project_id) : 'بدون مشروع'}` : 'صب وتشطيب GRP'), text: (r) => (r.kind === 'mold' ? 'القوالب' : 'صب وتشطيب GRP') },
+      { k: 'qty', l: 'البوليستر المصروف', num: true, fmt: (v) => fq(v) }, { k: 'pct', l: 'النسبة', num: true, fmt: (v) => `${fq(v)}%` }, { k: 'amount', l: 'النصيب', num: true, fmt: (v) => fmt(v) }] })
+    : (g.total ? h('div.note.bad', 'مفيش بوليستر مصروف للقوالب أو لصب/تشطيب GRP في الشهر ده — مفيش أساس للتوزيع.') : null);
+  return h('div', stageTable(g.block), card('توزيع تكلفة جيلي كوت على المراحل (بنسبة البوليستر)', dist || h('div.note', 'مفيش تكلفة على المرحلة في الشهر ده.'),
+    h('div.note', g.applied ? 'تم النقل: اتصفّرت تكلفة المرحلة واتوزعت على المراحل المستلمة (أسطر تكلفة + قيد نقل: مدين إنتاج تحت التشغيل للمرحلة المستلمة / دائن جيلي كوت).' : 'معاينة: عند اعتماد الشهر بتتصفّر تكلفة المرحلة وتتوزع على المراحل دي بنسبة البوليستر.')));
+}
+
 // ---------- تكلفة المتر (شهرياً) — GRC / GRP / GRG حسب أنواع المنتج التام ----------
 const LEGACY_BASIS = { std: 50, bagged: true, title: 'الأسمنت', qty_label: 'شكاير الأسمنت للصب (معيارية 50 كجم)', spread_label: 'معدل فرد الشيكارة', per_unit: 'م² / شيكارة', per_col: 'معيار الشيكارة', lines_title: 'أسمنت الصب محوّل لشكاير 50 كجم', std_col: 'ما يعادل شكاير 50 كجم', factor_label: 'وزن الوحدة (كجم)' };
 export async function unitCostPage(root, params = {}) {
@@ -121,7 +134,7 @@ export async function unitCostPage(root, params = {}) {
       i.cement_lines?.some((x) => x.kg_guessed) ? h('div.note.bad', `⚠ وزن الوحدة متخمّن (${bm.std} كجم) للأصناف: ` + i.cement_lines.filter((x) => x.kg_guessed).map((x) => x.name).join('، ') + ' — راجعه من «ربط المراحل والمواد» لأنه بيأثر على المتر المنتج.') : null,
       i.cement_lines?.length ? card(bm.lines_title, table({ name: bm.lines_title, search: false, compact: true, rows: i.cement_lines, cols: [{ k: 'name', l: 'الصنف', render: (r) => matLink(r.material_id, r.name), text: (r) => r.name }, { k: 'qty', l: 'الكمية المصروفة', num: true, fmt: (v) => fq(v) }, { k: 'kg', l: bm.factor_label, num: true, fmt: (v) => fq(v) }, { k: 'std_bags', l: bm.std_col, num: true, fmt: (v) => fq(v) }], foot: (c) => (c.k === 'name' ? 'الإجمالي' : c.k === 'std_bags' ? fq(i.bags_system) : '') })) : null,
       // الصفحة بتعرض المراحل المتكوّدة للنوع فقط (GRG: صب GRG بس)
-      h('div.chart-grid', ...[s.stage_ids?.cast?.length ? stageTable(s.cast, { perBag: true, perCol: bm.per_col }) : null, s.stage_ids?.finish?.length ? stageTable(s.finish) : null].filter(Boolean)),
+      h('div.chart-grid', ...[s.stage_ids?.cast?.length ? stageTable(s.cast, { perBag: true, perCol: bm.per_col }) : null, gelCard(s.gel), s.stage_ids?.finish?.length ? stageTable(s.finish) : null].filter(Boolean)),
       !s.stage_ids?.cast?.length && !s.stage_ids?.finish?.length ? h('div.note.bad', `مفيش مراحل متكوّدة لنوع ${s.kind} — اربطها من «ربط المراحل والمواد».`) : null,
       s.additives?.lines?.length ? card(`المواد المضافة للخلطة (بالنسبة لـ${bm.unit_short} ${bm.title.replace(/^ال/, '')})`, table({ name: 'المواد المضافة', search: false, compact: true, rows: s.additives.lines,
         cols: [{ k: 'name', l: 'الصنف', render: (r) => matLink(r.material_id, r.name), text: (r) => r.name }, { k: 'unit', l: 'الوحدة' }, { k: 'ratio', l: 'المعيار / شيكارة', num: true, fmt: (v) => fq(v) },
