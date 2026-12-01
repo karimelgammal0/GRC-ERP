@@ -75,7 +75,7 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
       cols: 3, rebuildOn: ['kind', 'pay_method', 'src_kind', 'from_group', 'to_group'], defaults: () => ({ kind: newKind || kinds[0], amount: null, treasury_id: (L.treasuries.find((x) => x.active !== 0 && (!['disbursement', 'collection'].includes(newKind || kinds[0]) || x.type !== 'bank')) || {}).id }),
       ...(unified ? { lines: { ...disbLines, title: 'الأسطر', show: (hd) => hd.kind === 'disbursement' || hd.kind === 'collection', cols: (ctx) => (ctx.header.kind === 'collection' ? collLines : disbLines).cols } } : newKind === 'disbursement' ? { lines: disbLines } : newKind === 'collection' ? { lines: collLines } : {}),
       header: (ctx) => {
-        const k = ctx.header.kind; if (k === 'disbursement' || k === 'collection') return disbursementHeader(ctx); const f = [dateF];
+        const k = ctx.header.kind; if (k === 'disbursement' || k === 'collection' || k === 'wage_payment') return disbursementHeader(ctx); const f = [dateF];
         if (unified && TRANSFER_KINDS.includes(k)) return transferHeader(ctx, dateF);   // «من» و«إلى» (خزن / بنوك / عهد) بدل نوع التحويل — النوع بيتحدد تلقائياً
         if (multi || (newKind && k !== newKind)) f.push({ k: 'kind', l: 'نوع السند', t: 'select', options: kindOpts(), lockOnEdit: true, req: 1 });
         if (k === 'supplier_payment') f.push({ k: 'supplier_id', l: 'المورد', t: 'fk', ref: 'suppliers', combo: true, req: 1, lockOnEdit: true, onChange: () => loadInvoices(ctx) }, ...payFields(ctx));
@@ -92,8 +92,8 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
       },
       extraTitle: null,
       extra: (ctx) => extraPanel(ctx),
-      totals: (ctx) => (['disbursement', 'collection'].includes(ctx.header.kind) ? [[`إجمالي السند (${ctx.lines.filter((l) => l.payment_type_id || l.amount).length} سطر)`, fmt(total(ctx.lines, (l) => l.amount))]] : [['المبلغ', fmt(ctx.header.amount || 0)], ...(ctx.header.kind === 'supplier_payment' ? [['موزّع على فواتير', fmt(total(Object.values(ctx.alloc || {}), (x) => x))], ['دفعة مقدمة / غير موزعة', fmt((ctx.header.amount || 0) - total(Object.values(ctx.alloc || {}), (x) => x))]] : []),
-        ...(ctx.header.kind === 'wage_payment' ? [['موزّع على كشوف', fmt(total(Object.values(ctx.wl || {}), (x) => x))]] : [])]),
+      totals: (ctx) => (ctx.header.kind === 'wage_payment' ? [['إجمالي السند', fmt(total(Object.values(ctx.wl || {}), (x) => x))]] : ['disbursement', 'collection'].includes(ctx.header.kind) ? [[`إجمالي السند (${ctx.lines.filter((l) => l.payment_type_id || l.amount).length} سطر)`, fmt(total(ctx.lines, (l) => l.amount))]] : [['المبلغ', fmt(ctx.header.amount || 0)], ...(ctx.header.kind === 'supplier_payment' ? [['موزّع على فواتير', fmt(total(Object.values(ctx.alloc || {}), (x) => x))], ['دفعة مقدمة / غير موزعة', fmt((ctx.header.amount || 0) - total(Object.values(ctx.alloc || {}), (x) => x))]] : []),
+        ]),
       onOpen: async (ctx) => {
         ctx.alloc = {}; ctx.wl = {};
         if (ctx.doc) { for (const a of ctx.doc.allocations || []) ctx.alloc[a.invoice_id] = a.amount; for (const w of ctx.doc.wage_links || []) ctx.wl[w.sheet_id ? 's' + w.sheet_id : 'r' + w.run_id] = w.amount; }
@@ -101,7 +101,7 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
         if (!ctx.doc && (ctx.header.pre_sheet || ctx.header.pre_run)) {   // جاي من زرار «صرف» في اليوميات/المرتبات: الفترة والمبلغ مكتوبين
           const key = ctx.header.pre_sheet ? 's' + ctx.header.pre_sheet : 'r' + ctx.header.pre_run;
           const row = [...(ctx.wages?.sheets || []).map((x) => ({ ...x, __k: 's' + x.id })), ...(ctx.wages?.runs || []).map((x) => ({ ...x, __k: 'r' + x.id }))].find((x) => x.__k === key);
-          if (row) { ctx.wl[key] = row.remaining; ctx.setHeader('amount', row.remaining); ctx.redrawExtra(); ctx.refresh(); }
+          if (row) { ctx.wl[key] = row.remaining; ctx.redrawExtra(); ctx.refresh(); }
         }
       },
       prepare: (p, ctx) => {
@@ -110,6 +110,7 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
         if (p.kind === 'supplier_payment' && p.pay_method === 'bank') { p.treasury_id = p.bank_id || null; p.custodian_id = null; }
         p.allocations = Object.entries(ctx.alloc || {}).filter(([, a]) => a > 0).map(([invoice_id, amount]) => ({ invoice_id: Number(invoice_id), amount }));
         delete p.pre_sheet; delete p.pre_run;
+        if (p.kind === 'wage_payment') { if (p.src_kind === 'custody') p.treasury_id = null; else p.custodian_id = null; p.amount = Math.round(Object.values(ctx.wl || {}).reduce((a, x) => a + (Number(x) || 0), 0) * 100) / 100; }
         p.wage_links = Object.entries(ctx.wl || {}).filter(([, a]) => a > 0).map(([k, amount]) => (k[0] === 's' ? { sheet_id: Number(k.slice(1)), amount } : { run_id: Number(k.slice(1)), amount }));
       },
     },
@@ -162,20 +163,21 @@ async function loadWages(ctx) {
 }
 function extraPanel(ctx) {
   const k = ctx.header.kind; const rec = () => ctx.refresh();
-  const mkTable = (rows, store, cols) => {
+  const mkTable = (rows, store, cols, noActions) => {
     const body = rows.length ? rows.map((r) => h('tr', ...cols.map((c) => h('td', c[1](r))),
       h('td', fieldInput({ t: 'number', onChange: (v) => { store[r.__k] = Number(v) || 0; rec(); } }, store[r.__k] ?? '')))) : [h('tr', h('td.empty', { colspan: cols.length + 1 }, 'لا توجد مستحقات'))];
     return h('div', h('div.tbl-wrap', h('table.tbl.compact', h('thead', h('tr', [...cols.map((c) => h('th', c[0])), h('th', 'المبلغ المسدد')])), h('tbody', body))),
-      h('div.actions', h('button.btn.sm', { onclick: () => { let left = Number(ctx.header.amount) || 0; for (const r of rows) { const a = Math.min(left, r.open ?? r.remaining); store[r.__k] = a > 0 ? Math.round(a * 100) / 100 : 0; left -= a; } ctx.redrawExtra(); rec(); } }, 'توزيع تلقائي (الأقدم أولاً)'),
+      noActions ? null : h('div.actions', h('button.btn.sm', { onclick: () => { let left = Number(ctx.header.amount) || 0; for (const r of rows) { const a = Math.min(left, r.open ?? r.remaining); store[r.__k] = a > 0 ? Math.round(a * 100) / 100 : 0; left -= a; } ctx.redrawExtra(); rec(); } }, 'توزيع تلقائي (الأقدم أولاً)'),
         h('button.btn.sm', { onclick: () => { for (const key of Object.keys(store)) delete store[key]; ctx.redrawExtra(); rec(); } }, 'مسح التوزيع')));
   };
   if (k === 'supplier_payment') {
     const rows = (ctx.invoices || []).map((r) => ({ ...r, __k: r.id }));
     return h('div', h('h4', { style: { margin: '0 0 8px' } }, 'توزيع الدفعة على فواتير المورد (اختياري — الباقي يُسجّل دفعة مقدمة)'), mkTable(rows, ctx.alloc, [['الفاتورة', (r) => r.no], ['التاريخ', (r) => r.date], ['الاستحقاق', (r) => r.due_date], ['الإجمالي', (r) => fmt(r.total)], ['المتبقي', (r) => fmt(r.open)]]));
   }
-  if (k === 'wage_payment') {
-    const rows = [...(ctx.wages?.sheets || []).map((x) => ({ ...x, __k: 's' + x.id, label: `يومية ${x.no}`, when: x.date, tot: x.total })), ...(ctx.wages?.runs || []).map((x) => ({ ...x, __k: 'r' + x.id, label: `مرتبات ${x.no}`, when: x.month, tot: x.total }))];
-    return h('div', h('div', { style: { fontWeight: '700', color: 'var(--primary, #0f6b6b)', margin: '0 0 6px' } }, 'الحساب المدين: أجور ومرتبات مستحقة — اختار الفترة المراد سدادها وجهة الصرف (خزينة / بنك / عهدة).'), h('h4', { style: { margin: '8px 0' } }, 'الفترات المفتوحة للصرف'), mkTable(rows.map((r) => ({ ...r, open: r.remaining })), ctx.wl, [['الكشف', (r) => r.label], ['التاريخ/الشهر', (r) => r.when], ['الإجمالي', (r) => fmt(r.tot)], ['المتبقي', (r) => fmt(r.remaining)]]));
+  if (k === 'wage_payment') {   // الفترة المراد صرفها بس (اللي اتداس على زرار صرفها، أو اللي السند مربوط بيها)
+    const want = new Set(ctx.doc ? (ctx.doc.wage_links || []).map((w) => (w.sheet_id ? 's' + w.sheet_id : 'r' + w.run_id)) : [ctx.header.pre_sheet ? 's' + ctx.header.pre_sheet : ctx.header.pre_run ? 'r' + ctx.header.pre_run : '']);
+    const rows = [...(ctx.wages?.sheets || []).map((x) => ({ ...x, __k: 's' + x.id, label: `يومية ${x.no}`, when: x.date, tot: x.total })), ...(ctx.wages?.runs || []).map((x) => ({ ...x, __k: 'r' + x.id, label: `مرتبات ${x.no}`, when: x.month, tot: x.total }))].filter((r) => want.has(r.__k));
+    return h('div', h('h4', { style: { margin: '0 0 8px' } }, 'الفترة المراد صرفها — الحساب المدين: أجور ومرتبات مستحقة'), mkTable(rows.map((r) => ({ ...r, open: r.remaining })), ctx.wl, [['الكشف', (r) => r.label], ['التاريخ/الشهر', (r) => r.when], ['الإجمالي', (r) => fmt(r.tot)], ['المتبقي', (r) => fmt(r.remaining)]], true));
   }
   return null;
 }
