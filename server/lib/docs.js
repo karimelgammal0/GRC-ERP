@@ -379,6 +379,10 @@ const viaStockMaterials = async (kind) => kind === 'production';
 const effectiveKind = async (h) => (h.kind === 'return' ? await val('SELECT kind FROM stock_issues WHERE id=?', h.ref_issue_id) : h.kind === 'site_in' ? 'site' : h.kind);
 
 async function buildIssue(id) {
+  await buildIssue0(id); const h = await get('SELECT date FROM stock_issues WHERE id=?', id);
+  if (h?.date) await (await import('./costing.js')).syncGelcoat(String(h.date).slice(0, 7));   // جيلي كوت GRP: إعادة التوزيع تلقائياً لو الشهر معتمد
+}
+async function buildIssue0(id) {
   const h = await get('SELECT * FROM stock_issues WHERE id=?', id);
   if (!h || h.status === 'void') return;
   const sign = h.kind === 'return' || h.kind === 'site_in' ? -1 : 1; const kind = await effectiveKind(h);
