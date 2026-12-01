@@ -4,7 +4,7 @@
 //  الإلغاء = عكس الأثر + status='void'. مفيش مستند بيتمسح.
 // ============================================================
 import { all, get, run, val, tx, insertRow, updateRow, AppError, r2, r4, num } from '../db.js';
-import { acc, nextNo, audit, needFields } from './core.js';
+import { acc, nextNo, audit, needFields, assertCostMonthOpen } from './core.js';
 import { postJournal, replaceJournal, deleteJournals } from './gl.js';
 import { addMove, settle, removeMoves, stockOf, stockAsOf, lastKnownCost, onRecost } from './stock.js';
 
@@ -52,10 +52,13 @@ export async function getDoc(type, id) {
   return h;
 }
 
+/** المستندات المؤثّرة على تكلفة الشهر: بتتمنع في شهر التكاليف المعتمد (قفل الشهر) */
+export const COST_LOCKED = new Set(['production_log', 'stock_issue', 'stock_adjustment', 'goods_receipt', 'purchase_invoice', 'purchase_return', 'labor_sheet', 'payroll']);
 export async function saveDoc(type, p, id, user) {
   const D = DOCS[type];
   return await tx(async () => {
     needFields(p, { date: 'التاريخ' });
+    if (COST_LOCKED.has(type)) { await assertCostMonthOpen(p.date, 'تسجيل أو تعديل'); if (id) { const c0 = await get(`SELECT date FROM ${D.table} WHERE id=?`, id); if (c0?.date) await assertCostMonthOpen(c0.date, 'تعديل'); } }
     const lines = D.lines ? (Array.isArray(p.lines) ? p.lines : []).filter((l) => !(D.blank ? D.blank(l) : false)) : [];
     p.lines = lines;
     if (D.lines && D.requireLines !== false && !lines.length) throw new AppError('أضف بند واحد على الأقل');
@@ -89,6 +92,7 @@ export async function voidDoc(type, id, user) {
     const cur = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
     if (!cur) throw new AppError('المستند غير موجود', 404);
     if (cur.status === 'void') throw new AppError('المستند ملغي بالفعل');
+    if (COST_LOCKED.has(type)) await assertCostMonthOpen(cur.date, 'إلغاء');
     await D.unpost?.(cur);
     await run(`UPDATE ${D.table} SET status='void' WHERE id=?`, id);
     await audit(user, 'void', type, id, { no: cur.no });

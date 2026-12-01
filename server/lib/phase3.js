@@ -6,7 +6,7 @@
 //   • المستخلص: إذونات التسليم غير المستخلصة + خصومات وإضافات مكوّدة (نسبة أو رقم)
 // ============================================================
 import { all, get, run, val, tx, insertRow, AppError, r2, r4, num } from '../db.js';
-import { acc, nextNo, getSetting, audit } from './core.js';
+import { acc, nextNo, getSetting, audit, assertCostMonthOpen } from './core.js';
 import { postJournal, replaceJournal, deleteJournals } from './gl.js';
 import { addMove, settle, removeMoves, stockOf, stockAsOf, onRecost } from './stock.js';
 import { DOCS, getDoc, saveDoc } from './docs.js';
@@ -80,6 +80,7 @@ export async function approveProductionLog(id, user) {
     if (!cur) throw new AppError('سجل الإنتاج غير موجود', 404);
     if (cur.status !== 'draft') throw new AppError('سجل الإنتاج مش مسودة (إما معتمد بالفعل أو ملغي)');
     await runLock(monthOf(cur.date), cur.project_id, 'اعتماد سجل إنتاج فيه');
+    await assertCostMonthOpen(cur.date, 'اعتماد سجل إنتاج');
     await run(`UPDATE production_logs SET status='posted' WHERE id=?`, id);
     await audit(user, 'approve', 'production_log', id, { no: cur.no });
     return await getDoc('production_log', id);

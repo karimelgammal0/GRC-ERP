@@ -7,6 +7,7 @@ await seedAll();
 const { savePeriod } = await import('../server/lib/costing.js');
 const { monthState, approveMonth, reopenMonth } = await import('../server/lib/monthclose.js');
 const { setSetting } = await import('../server/lib/core.js');
+const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const throws = async (fn, re, m) => { try { await fn(); ok(false, `${m} — expected error`); } catch (e) { ok(e instanceof AppError && re.test(e.message), `${m} — got: ${e.message}`); } };
@@ -45,10 +46,22 @@ ok(s.state === 'closed', 'الحالة: معتمد ومقفول'); ok(s.alloc.st
 ok(await bal('1222') > 0, 'دخل مخزن التام'); const tb = await get('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines'); ok(Math.abs(Number(tb.d) - Number(tb.c)) < 0.001, 'القيود متوازنة');
 await throws(() => approveMonth('2026-06', U, { all_recorded: true }), /معتمد بالفعل/, 'اعتماد تاني مرفوض');
 
+console.log('▶ قفل الشهر بعد الاعتماد');
+await throws(() => saveDoc('production_log', { date: '2026-06-20', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, null, U), /مقفول/, 'منع تسجيل إنتاج في الشهر المعتمد');
+await throws(() => saveDoc('production_log', { date: '2026-06-20', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, pl, U), /مقفول/, 'منع تعديل سجل إنتاج في الشهر المعتمد');
+await throws(() => voidDoc('production_log', pl, U), /مقفول/, 'منع إلغاء سجل إنتاج في الشهر المعتمد');
+const wh = await val('SELECT id FROM warehouses LIMIT 1');
+await throws(() => saveDoc('stock_issue', { date: '2026-06-25', warehouse_id: wh, lines: [{ material_id: cement, qty: 1 }] }, null, U), /مقفول/, 'منع أذون الصرف في الشهر المعتمد');
+await throws(() => saveDoc('goods_receipt', { date: '2026-06-25', warehouse_id: wh, lines: [{ material_id: cement, qty: 1, unit_price: 100 }] }, null, U), /مقفول/, 'منع الاستلام بتاريخ الشهر المعتمد');
+const j = await saveDoc('production_log', { date: '2026-07-02', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, null, U); ok(!!j.id, 'الشهر اللي بعده مفتوح');
+await voidDoc('production_log', j.id, U);
+
 console.log('▶ إعادة الفتح');
 s = await reopenMonth('2026-06');
 ok(s.state === 'open', 'رجع مفتوح'); ok(Math.abs(await bal('1222')) < 0.001, 'مخزن التام رجع صفر'); ok(s.alloc.status !== 'approved' && s.kinds.every((k) => k.status !== 'approved') && s.projects.every((p) => p.status !== 'approved'), 'كل الخطوات اتلغت');
 await throws(() => reopenMonth('2026-06'), /غير معتمد/, 'إعادة فتح شهر مفتوح مرفوضة');
+const jj = await saveDoc('production_log', { date: '2026-06-21', project_id: prj, lines: [{ item_id: itA, qty: 1 }] }, null, U); ok(!!jj.id, 'بعد إعادة الفتح التسجيل بيرجع يشتغل');
+await voidDoc('production_log', jj.id, U);
 s = await approveMonth('2026-06', U, { all_recorded: true }); ok(s.state === 'closed', 'اعتماد تاني بعد إعادة الفتح');
 
 console.log('▶ فشل خطوة = رجوع الكل');
