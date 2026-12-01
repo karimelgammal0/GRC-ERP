@@ -133,6 +133,7 @@ if (prj3) {
   near(s2.qty - s0.qty, 0, 'إلغاء الوارد بيرجع الرصيد'); near(s2.value - s0.value, 0, 'إلغاء الوارد بيرجع القيمة');
 }
 const iss4 = await saveDoc('stock_issue', { date: '2026-11-07', kind: 'overhead', warehouse_id: wh, lines: [{ material_id: T1, stage_id: stage.cast, qty: 5 }] }, null, U);
+await throws(async () => await saveDoc('stock_issue', { date: '2026-11-07', kind: 'overhead', warehouse_id: wh, lines: [{ material_id: T1, qty: 1 }] }, null, U), /حدد المرحلة/, 'صرف تشغيل غير مباشر من غير مرحلة مرفوض');
 const avgNow = r2(3470 / 210);
 near((await get('SELECT avg_cost FROM material_stock WHERE material_id=?', T1)).avg_cost, 16.5238, 'الصرف لا يغيّر المتوسط', 0.001);
 near((await get('SELECT qty FROM material_stock WHERE material_id=?', T1)).qty, 125, 'الرصيد بعد الصرف 125');
