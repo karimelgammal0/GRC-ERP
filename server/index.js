@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { get, AppError, initSchema, MODE } from './db.js';
 import { isEmpty, seedAll, ensureBaseData } from './lib/seed.js';
+import { runDataMigrations } from './lib/migrations.js';
 import { loadOpeningStockSeed } from './lib/opening-seed.js';
 import { authRoutes, systemRouter } from './routes/system.js';
 import { masterRouter } from './routes/masters.js';
@@ -21,6 +22,7 @@ await initSchema();
   console.log(`زمن استعلام قاعدة البيانات (ms): ${t.join(' / ')}`);
 }
 await ensureBaseData();
+await runDataMigrations();
 if (await isEmpty()) { await seedAll(); console.log('تمت تهيئة قاعدة البيانات بالبيانات الأساسية. المستخدم: admin / admin123'); }
 await loadOpeningStockSeed();
 // استيراد تسليمات المشروعات الثلاثة (ما قبل 15/11) — مرة واحدة؛ لو فشل جزء بيتعاد في التشغيل الجاي (آمن للتكرار)

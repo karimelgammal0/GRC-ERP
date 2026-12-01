@@ -1,0 +1,30 @@
+// ترحيل: إلغاء مرحلة صنف معين من أذون الصرف التشغيل (من غير مشروع) وإعادة بناء التكلفة
+process.env.DATABASE_URL = ''; process.env.PGLITE_MEMORY = '1'; process.env.NO_LISTEN = '1';
+const { initSchema, get, all, val } = await import('../server/db.js');
+await initSchema();
+const { seedAll } = await import('../server/lib/seed.js'); await seedAll();
+const { saveDoc } = await import('../server/lib/docs.js');
+const { clearIssueStage } = await import('../server/lib/migrations.js');
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
+const U = await get(`SELECT * FROM users WHERE role='admin' LIMIT 1`);
+const { addMove, settle } = await import('../server/lib/stock.js');
+const wh = await val('SELECT id FROM warehouses WHERE active=1 ORDER BY id LIMIT 1');
+const mats = await all('SELECT id, code FROM materials WHERE active=1 ORDER BY id LIMIT 2');
+const [a, b] = mats.map((m) => ({ material_id: m.id, code: m.code }));
+for (const m of [a, b]) { await addMove({ date: '2026-11-01', warehouse_id: wh, material_id: m.material_id, direction: 'in', qty: 50, value: 500, doc_type: 'opening', doc_id: m.material_id }); await settle([[wh, m.material_id]]); }
+const stage = await get(`SELECT id, name FROM stages WHERE active=1 AND account_id IS NOT NULL ORDER BY id LIMIT 1`);
+const mk = async (lines, extra = {}) => await saveDoc('stock_issue', { date: '2026-11-15', kind: 'overhead', warehouse_id: wh, lines, ...extra }, null, U);
+const i1 = await mk([{ material_id: a.material_id, stage_id: stage.id, qty: 1 }, { material_id: b.material_id, stage_id: stage.id, qty: 1 }].filter((l) => true));
+const stageCostBefore = await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='issue' AND source_id=? AND stage_id=?`, i1.id, stage.id);
+ok(stageCostBefore === 2, 'قبل الترحيل: سطرين تكلفة على المرحلة');
+const r = await clearIssueStage({ materialCode: a.code, stageName: stage.name, flag: 'test_flag' });
+ok(r.changed === 1, 'اتحدّث إذن واحد');
+const la = await get('SELECT stage_id FROM stock_issue_lines WHERE issue_id=? AND material_id=?', i1.id, a.material_id);
+const lb = await get('SELECT stage_id FROM stock_issue_lines WHERE issue_id=? AND material_id=?', i1.id, b.material_id);
+ok(la.stage_id === null, 'سطر الصنف المطلوب بقى من غير مرحلة');
+ok(lb.stage_id === stage.id, 'سطر الصنف التاني فضل على مرحلته');
+ok(await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='issue' AND source_id=? AND stage_id IS NULL AND material_id=?`, i1.id, a.material_id) === 1, 'سطر التكلفة اتبنى من غير مرحلة');
+ok(await val(`SELECT COUNT(*) FROM cost_lines WHERE source_type='issue' AND source_id=? AND stage_id=?`, i1.id, stage.id) === 1, 'سطر الصنف التاني لسه على المرحلة');
+const r2 = await clearIssueStage({ materialCode: a.code, stageName: stage.name, flag: 'test_flag' });
+ok(r2.skipped, 'مبيتكررش');
+console.log(`stage-migration: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
