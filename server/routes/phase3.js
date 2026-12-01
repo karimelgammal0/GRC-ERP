@@ -8,6 +8,7 @@ export function phase3Router() {
   const r = Router();
   const need = (req, ...keys) => { if (!can(req.user, keys)) throw new AppError('ليس لديك صلاحية', 403); };
   r.get('/availability', async (req, res) => { need(req, 'sales.deliveries', 'production.fg-stock'); res.json(await P3.fgAvailability(Number(req.query.project_id), req.query.date || null)); });
+  r.get('/cert-mold', async (req, res) => { need(req, 'sales.certificates'); res.json(await P3.certMold(Number(req.query.project_id), { from: req.query.from, to: req.query.to, certId: Number(req.query.cert_id) || 0, date: req.query.date })); });
   r.get('/certifiable', async (req, res) => { need(req, 'sales.certificates'); res.json(await P3.certifiableLines(Number(req.query.project_id), { from: req.query.from, to: req.query.to, certId: req.query.cert_id })); });
   return r;
 }

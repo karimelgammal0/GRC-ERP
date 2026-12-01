@@ -22,7 +22,6 @@ export function costsRouter() {
   // ---- تكلفة المنتج التام لكل مشروع وشهر ----
   r.get('/runs', async (req, res) => { need(req.user, 'costs.projects-cost'); res.json(await P3.monthOverview(String(req.query.month || ''))); });
   r.get('/run', async (req, res) => { need(req.user, 'costs.projects-cost'); res.json(await P3.getRun(String(req.query.month || ''), Number(req.query.project_id))); });
-  r.put('/run', async (req, res) => { need(req.user, 'costs.projects-cost.save'); res.json(await P3.saveRun(String(req.body.month || ''), Number(req.body.project_id), req.body.carry)); });
   // الاعتماد وإعادة الفتح بنقطة واحدة بس (/month/approve و /month/reopen) — مفيش اعتماد جزئي بدليل خطوة خطوة.
   // ---- اعتماد شهر التكاليف: نقطة واحدة ----
   r.get('/month', async (req, res) => { need(req.user, 'costs.month-close'); res.json(await monthState(String(req.query.month || ''))); });
