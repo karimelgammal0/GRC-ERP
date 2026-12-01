@@ -1,4 +1,4 @@
-import { h, GET, POST, L, META, fmt, fq, today, yearStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, labelOf, statusBadge, toast, guard, modal, fieldInput, CLASS_OPTS, leafStage, printSheet } from '../core.js';
+import { h, GET, POST, L, META, fmt, fq, today, yearStart, table, filterBar, pageHead, card, kpi, badge, nameOf, byId, labelOf, statusBadge, payStatus, can, toast, guard, modal, fieldInput, CLASS_OPTS, leafStage, printSheet } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const empCol = { k: 'employee_id', l: 'العامل', t: 'fk', ref: 'employees', req: 1, combo: true, w: '24%' };
@@ -116,11 +116,14 @@ const printLabor = (doc) => {
       foot: ['الإجمالي', fq(tot.days), fq(tot.ot), fmt(tot.basic), fmt(tot.otv), fmt(tot.wages)] }],
     notes: doc.notes, module: 'hr', by: doc.created_by_name, sign: ['معدّ الكشف', 'مسؤول الموارد البشرية', 'المدير المالي', 'المدير العام'] });
 };
+// زرار «صرف» جنب المتبقي: بيفتح سند صرف أجور جديد على حساب «أجور ومرتبات مستحقة» ومعبّى بالفترة والمبلغ — ولازم تختار جهة الصرف
+const payBtnCol = (kind) => [{ k: '_pay', l: '', text: () => '', render: (r) => (r.status === 'posted' && (kind === 'sheet' ? r.total : r.net) - r.paid_amount > 0.004 && can('finance.wages.create')
+  ? h('button.btn.sm.primary', { onclick: (e) => { e.stopPropagation(); location.hash = `#/finance/vouchers?new=1&kind=wage_payment&pre_${kind === 'sheet' ? 'sheet' : 'run'}=${r.id}`; } }, 'صرف') : '') }];
 export const laborSheetsPage = docScreen({ perm: 'hr.labor', lockable: true, print: printLabor, printScreenOrder: true,
   type: 'labor_sheet', title: 'يوميات العمالة', noun: 'كشف يومية', newLabel: 'كشف يومية جديد',
   note: 'سجّل العمالة اليومية: كل عامل بأيامه وأجره، ولو اشتغل في أكتر من مرحلة في نفس المدة اضغط ＋ جنب اسمه لإضافة سطر لمرحلة تانية (الاسم والأجر والسلفة والصافي بيتدمجوا). المشروع اختياري، والمراحل المعروضة هي الرئيسية بس. العمالة المباشرة بتتحمّل على مرحلة التصنيع، وغير المباشرة والإدارية على حساباتها بدون مشروع.',
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'period_name', l: 'المدة' }, { k: 'period_from', l: 'من' }, { k: 'period_to', l: 'إلى' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'عدد العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'adv_total', l: 'السلف', num: true, fmt: (v) => fmt(v) }, { k: 'total', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) },
-    { k: 'paid_amount', l: 'المدفوع', num: true, fmt: (v) => fmt(v) }, { k: 'rem', l: 'المتبقي', num: true, text: (r) => (r.status === 'void' ? '' : fmt(r.total - r.paid_amount)) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+    { k: 'paid_amount', l: 'المدفوع', num: true, fmt: (v) => fmt(v) }, { k: 'rem', l: 'المتبقي', num: true, text: (r) => (r.status === 'void' ? '' : fmt(r.total - r.paid_amount)) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(payStatus(r)), text: (r) => (payStatus(r) === 'paid' ? 'مدفوع' : r.status) }, ...payBtnCol('sheet')],
   listFoot: (c, rows) => (c.k === 'total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.total), 0) : c.k === 'gross' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.gross)) : c.k === 'adv_total' ? fmt(total(rows.filter((r) => r.status !== 'void'), (r) => r.adv_total)) : c.k === 'no' ? 'الإجمالي' : ''),
   editor: {
     onOpen: async (ctx) => {
@@ -239,7 +242,7 @@ const printPayroll = (doc) => {
 export const payrollPage = docScreen({ perm: 'hr.payroll', lockable: true, print: printPayroll, printScreenOrder: true,
   type: 'payroll', title: 'الرواتب الشهرية', noun: 'كشف رواتب', newLabel: 'كشف شهري جديد',
   note: 'المرتب الشهري للعامل المباشر بيتوزّع على المشروعات والمراحل بنسب (زر «توزيع») — والغير مباشر والإداري بيروحوا لحساباتهم.',
-  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'month', l: 'الشهر' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions', l: 'الاستقطاعات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'paid_amount', l: 'المدفوع', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'month', l: 'الشهر' }, { k: 'date', l: 'التاريخ' }, { k: 'n_lines', l: 'العاملين', num: true }, { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions', l: 'الاستقطاعات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v, 0) }, { k: 'paid_amount', l: 'المدفوع', num: true, fmt: (v) => fmt(v) }, { k: 'rem', l: 'المتبقي', num: true, text: (r) => (r.status === 'void' ? '' : fmt(r.net - r.paid_amount)) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(payStatus(r)), text: (r) => (payStatus(r) === 'paid' ? 'مدفوع' : r.status) }, ...payBtnCol('run')],
   editor: {
     cols: 3, defaults: () => ({ month: today().slice(0, 7), date: today() }), header: [{ k: 'month', l: 'الشهر', t: 'month', req: 1 }, dateF, { ...notesF, wide: false }],
     lines: { sortable: true, movable: true, addLabel: '＋ جديد', blank: () => ({ additions_days: 0, deductions_days: 0, other_additions: 0, other_deductions: 0 }), cols: [

@@ -339,6 +339,15 @@ near(apStart - await apOf(sup), 150, 'رصيد المورد نقص بقيمة ا
 near(await cl(`source_type='voucher' AND source_id=${dis.id}`), 350, 'تكلفة المصروفات (مباشر + غير مباشر) اتسجلت');
 await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, lines: [{ payment_type_id: ptExp, party_id: catDir, amount: 10 }] }, null, U), /المشروع/, 'مصروف مباشر بدون مشروع');
 await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, lines: [] }, null, U), /أضف/, 'سند بدون أسطر');
+// صرف الأجور بيتم بربط السند بفترة (كشف يومية/مرتبات) — مش بسطر حساب مباشر على «أجور ومرتبات مستحقة»
+await run(`INSERT INTO payment_types(code,name,link) VALUES('PT-ACC-T','حساب دليل','account')`);
+const ptAcc = await val(`SELECT id FROM payment_types WHERE code='PT-ACC-T'`), wagesAcc = await val(`SELECT id FROM accounts WHERE code='2130'`);
+await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, lines: [{ payment_type_id: ptAcc, party_id: wagesAcc, amount: 10 }] }, null, U), /صرف أجور/, 'منع الصرف المباشر على أجور مستحقة');
+const sheetPaid = async () => Math.round(Number(await val('SELECT paid_amount FROM labor_sheets WHERE id=?', sheet.id)) * 100) / 100;
+await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'wage_payment', treasury_id: treasury, amount: 1, wage_links: [{ sheet_id: sheet.id, amount: 1 }] }, null, U), /أكبر من المتبقي/, 'صرف على فترة مسددة بالكامل');
+await voidDoc('voucher', wp.id, U); near(await sheetPaid(), 0, 'إلغاء سند الصرف بيرجّع الفترة غير مدفوعة');
+const wp3 = await saveDoc('voucher', { date: '2026-11-13', kind: 'wage_payment', treasury_id: treasury, amount: 200, wage_links: [{ sheet_id: sheet.id, amount: 200 }] }, null, U);
+near(await sheetPaid(), 200, 'صرف جزئي 200');
 await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, custodian_id: cust, lines: [{ payment_type_id: ptSup, party_id: sup, amount: 10 }] }, null, U), /خزينة أو عهدة/, 'خزينة وعهدة معاً');
 const dis2 = await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, description: 'سند متعدد', lines: disLines.slice(0, 2) }, dis.id, U);
 near(dis2.amount, 400, 'تعديل السند حدّث الإجمالي');

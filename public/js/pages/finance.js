@@ -61,8 +61,8 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
   const listMulti = kinds.length > 1; const multi = listMulti && !newKind; const LEGACY = new Set(['receipt', 'payment_other', 'expense', 'supplier_payment']); const kindOpts = () => kinds.map((k) => [k, META.voucher_kinds[k] + (unified ? (LEGACY.has(k) ? ' (قديم)' : '') : newKind && LEGACY.has(k) ? ' (قديم)' : '')]);
   const amountCol = { k: 'amount', l: 'المبلغ', num: true, fmt: (v) => fmt(v) };
   return docScreen({
-    type: 'voucher', perm, title, ...(unified ? { newButtons: [{ label: 'صرف', init: { kind: 'disbursement' } }, { label: 'قبض', init: { kind: 'collection' } }, { label: 'تحويل', init: { kind: 'transfer' } }] } : {}),
-    ...(unified ? { canCreate: () => can('finance.expenses.create') || can('finance.other.create') || can('finance.custody.create') } : {}), noun, newLabel, note, fixed: only ? { only } : listMulti ? {} : { kind: kinds[0] },
+    type: 'voucher', perm, title, ...(unified ? { newButtons: [{ label: 'صرف', init: { kind: 'disbursement' } }, { label: 'قبض', init: { kind: 'collection' } }, { label: 'تحويل', init: { kind: 'transfer' } }, { label: 'صرف أجور', init: { kind: 'wage_payment' } }] } : {}),
+    ...(unified ? { canCreate: () => can('finance.expenses.create') || can('finance.other.create') || can('finance.custody.create') || can('finance.wages.create') } : {}), noun, newLabel, note, fixed: only ? { only } : listMulti ? {} : { kind: kinds[0] },
     get filters() { return [...(listMulti ? [{ k: 'kind', l: 'النوع', t: 'select', options: [['', 'الكل'], ...kindOpts()] }] : []), ...(unified ? [{ k: 'src_kind', l: 'جهة الصرف', t: 'select', options: [['', 'الكل'], ['treasury', 'خزينة'], ['bank', 'بنك'], ['custody', 'عهدة']] },
           { k: 'treasury_id', l: 'الخزينة', t: 'fk', ref: 'treasuries', filter: (x) => x.type !== 'bank', showIf: (v) => v.src_kind === 'treasury' },
           { k: 'bank_id', l: 'البنك', t: 'fk', ref: 'treasuries', filter: (x) => x.type === 'bank', showIf: (v) => v.src_kind === 'bank' },
@@ -98,12 +98,18 @@ function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind
         ctx.alloc = {}; ctx.wl = {};
         if (ctx.doc) { for (const a of ctx.doc.allocations || []) ctx.alloc[a.invoice_id] = a.amount; for (const w of ctx.doc.wage_links || []) ctx.wl[w.sheet_id ? 's' + w.sheet_id : 'r' + w.run_id] = w.amount; }
         await loadInvoices(ctx); await loadWages(ctx);
+        if (!ctx.doc && (ctx.header.pre_sheet || ctx.header.pre_run)) {   // جاي من زرار «صرف» في اليوميات/المرتبات: الفترة والمبلغ مكتوبين
+          const key = ctx.header.pre_sheet ? 's' + ctx.header.pre_sheet : 'r' + ctx.header.pre_run;
+          const row = [...(ctx.wages?.sheets || []).map((x) => ({ ...x, __k: 's' + x.id })), ...(ctx.wages?.runs || []).map((x) => ({ ...x, __k: 'r' + x.id }))].find((x) => x.__k === key);
+          if (row) { ctx.wl[key] = row.remaining; ctx.setHeader('amount', row.remaining); ctx.redrawExtra(); ctx.refresh(); }
+        }
       },
       prepare: (p, ctx) => {
         if (unified && TRANSFER_KINDS.includes(p.kind)) return transferPrepare(p);
         if (p.kind === 'disbursement' || p.kind === 'collection') { if (p.src_kind === 'custody') p.treasury_id = null; else p.custodian_id = null; return; }
         if (p.kind === 'supplier_payment' && p.pay_method === 'bank') { p.treasury_id = p.bank_id || null; p.custodian_id = null; }
         p.allocations = Object.entries(ctx.alloc || {}).filter(([, a]) => a > 0).map(([invoice_id, amount]) => ({ invoice_id: Number(invoice_id), amount }));
+        delete p.pre_sheet; delete p.pre_run;
         p.wage_links = Object.entries(ctx.wl || {}).filter(([, a]) => a > 0).map(([k, amount]) => (k[0] === 's' ? { sheet_id: Number(k.slice(1)), amount } : { run_id: Number(k.slice(1)), amount }));
       },
     },
@@ -169,15 +175,14 @@ function extraPanel(ctx) {
   }
   if (k === 'wage_payment') {
     const rows = [...(ctx.wages?.sheets || []).map((x) => ({ ...x, __k: 's' + x.id, label: `يومية ${x.no}`, when: x.date, tot: x.total })), ...(ctx.wages?.runs || []).map((x) => ({ ...x, __k: 'r' + x.id, label: `مرتبات ${x.no}`, when: x.month, tot: x.total }))];
-    return h('div', h('h4', { style: { margin: '0 0 8px' } }, 'الكشوف المستحقة الصرف'), mkTable(rows.map((r) => ({ ...r, open: r.remaining })), ctx.wl, [['الكشف', (r) => r.label], ['التاريخ/الشهر', (r) => r.when], ['الإجمالي', (r) => fmt(r.tot)], ['المتبقي', (r) => fmt(r.remaining)]]));
+    return h('div', h('div', { style: { fontWeight: '700', color: 'var(--primary, #0f6b6b)', margin: '0 0 6px' } }, 'الحساب المدين: أجور ومرتبات مستحقة — اختار الفترة المراد سدادها وجهة الصرف (خزينة / بنك / عهدة).'), h('h4', { style: { margin: '8px 0' } }, 'الفترات المفتوحة للصرف'), mkTable(rows.map((r) => ({ ...r, open: r.remaining })), ctx.wl, [['الكشف', (r) => r.label], ['التاريخ/الشهر', (r) => r.when], ['الإجمالي', (r) => fmt(r.tot)], ['المتبقي', (r) => fmt(r.remaining)]]));
   }
   return null;
 }
 
 const TRANSFER_KINDS = ['transfer', 'custody_issue', 'custody_return'];
 export const vouchersPage = voucherScreen({ perm: null, unified: true, title: 'سندات القبض والصرف', noun: 'سند', kinds: ['disbursement', 'collection', 'transfer', 'custody_issue', 'custody_return', 'wage_payment'], srcLabel: 'جهة الصرف',
-  note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور من شاشته المستقلة.' });
-export const wagePaymentsPage = voucherScreen({ perm: 'finance.wages', title: 'صرف الأجور والمرتبات', noun: 'سند صرف أجور', kinds: ['wage_payment'], newLabel: 'صرف أجور', note: 'اصرف مستحقات كشوف اليوميات والمرتبات الشهرية من خزينة أو عهدة.' });
+  note: 'كل السندات في شاشة واحدة: استخدم الفلاتر للبحث والتحديد. صرف = مصروفات وسداد موردين، قبض = مقبوضات، تحويل = بين خزينتين أو صرف/رد عهدة. صرف الأجور: زرار «صرف أجور» هنا، أو زرار «صرف» جنب المتبقي في اليوميات والرواتب الشهرية.' });
 
 // ---------------- أرصدة الخزن والعهد + كشوف الحساب ----------------
 export async function treasuriesPage(root) {
