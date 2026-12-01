@@ -45,3 +45,23 @@ export function donutChart(items, { top = 6, fmtV = (v) => fmt(v) } = {}) {
 
 export const chartCard = (title, body) => card(title, body);
 export const chartsGrid = (...cards) => h('div.chart-grid', cards.filter(Boolean));
+
+/** خطوط بيانية (SVG) لمقارنة سلسلتين أو أكتر على شهور. labels: [..]، series: [{name, values: [num|null]}] */
+export function lineChart(labels, series, { fmtV = (v) => fmt(v), height = 190 } = {}) {
+  const all = series.flatMap((s) => s.values).filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+  if (!labels.length || !all.length) return h('div.empty-state', 'لا توجد بيانات للرسم');
+  let lo = Math.min(...all), hi = Math.max(...all); if (lo === hi) { lo = lo * 0.9; hi = hi * 1.1 || 1; }
+  const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+  const W = 600, H = height, L = 46, R = 12, T = 12, B = 26;
+  const x = (i) => L + (labels.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (labels.length - 1)), y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  const kids = [];
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3; kids.push(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#e2ded3', 'stroke-width': 1 }), Object.assign(svg('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#6b7580' }), { textContent: fmtV(v) })); }
+  labels.forEach((l, i) => { if (labels.length <= 8 || i % Math.ceil(labels.length / 8) === 0) kids.push(Object.assign(svg('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 10, fill: '#6b7580' }), { textContent: l })); });
+  series.forEach((s, si) => {
+    const col = PALETTE[si % PALETTE.length]; let d = '';
+    s.values.forEach((v, i) => { if (v === null || v === undefined) return; d += `${d && s.values[i - 1] !== null && s.values[i - 1] !== undefined ? 'L' : 'M'}${x(i)},${y(Number(v))} `; });
+    kids.push(svg('path', { d, fill: 'none', stroke: col, 'stroke-width': 2.2 }));
+    s.values.forEach((v, i) => { if (v === null || v === undefined) return; const c = svg('circle', { cx: x(i), cy: y(Number(v)), r: 3.5, fill: col }); c.append(Object.assign(svg('title'), { textContent: `${s.name} — ${labels[i]}: ${fmtV(v)}` })); kids.push(c); });
+  });
+  return h('div.line-chart', h('div.legend', series.map((s, i) => h('span', h('i', { style: { background: PALETTE[i % PALETTE.length] } }), s.name))), svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:100%;direction:ltr', role: 'img' }, ...kids));
+}

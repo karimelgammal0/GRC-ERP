@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { can, canModule, need } from '../lib/perms.js';
 import { audit } from '../lib/core.js';
 import * as P3 from '../lib/phase3.js';
+import { costControl, costControlProjects } from '../lib/control.js';
 import { getAlloc, approveAlloc, reopenAlloc } from '../lib/alloc.js';
 import { getConfig, basisCandidates, basisOf, productKinds, kindOf as kindFor, saveConfig, getSheet, savePeriod, approvePeriod, reopenPeriod, history } from '../lib/costing.js';
 
@@ -39,6 +40,9 @@ export function costsRouter() {
     need(req.user, 'costs.projects-cost.reopen'); const x = await P3.reopenRun(String(req.body.month || ''), Number(req.body.project_id));
     await audit(req.user, 'reopen', 'costing_run', null, { month: x.month, project_id: x.project_id }); res.json(x);
   });
+  // ---- مراقبة التكاليف: عرض ومقارنة فقط (مفيش كتابة) ----
+  r.get('/control', async (req, res) => { need(req.user, 'costs.control'); res.json(await costControl({ from: String(req.query.from || ''), to: String(req.query.to || ''), kind: req.query.kind || '' })); });
+  r.get('/control/projects', async (req, res) => { need(req.user, 'costs.control'); res.json(await costControlProjects(String(req.query.month || ''), String(req.query.kind || ''))); });
   r.get('/history', async (req, res) => { need(req.user, 'costs.history'); res.json(await history(req.query)); });
   return r;
 }
