@@ -105,6 +105,13 @@ export async function assertOpenPeriod(date) {
   return p;
 }
 
+/** قفل شهر التكاليف: بعد «اعتماد الشهر» (توزيع غير المباشر أو سعر المتر أو تكلفة مشروع معتمدة) أي مستند مؤثّر على التكلفة بتاريخ الشهر ده بيتمنع لحد إعادة الفتح */
+export async function assertCostMonthOpen(date, what = 'تسجيل أو تعديل أو إلغاء') {
+  const m = String(date || '').slice(0, 7); if (!/^\d{4}-\d{2}$/.test(m)) return;
+  const hit = await get(`SELECT 1 x FROM unit_cost_periods WHERE month=? AND status='approved' UNION ALL SELECT 1 FROM costing_runs WHERE month=? AND status='approved' UNION ALL SELECT 1 FROM indirect_allocations WHERE month=? AND status='approved' LIMIT 1`, m, m, m);
+  if (hit) throw new AppError(`تكلفة شهر ${m} معتمدة والشهر مقفول — أعد فتحه من «اعتماد الشهر» قبل ${what} مستند بتاريخه`);
+}
+
 // ---------- سجل التدقيق ----------
 export async function audit(user, action, entity, entityId, details) {
   await run('INSERT INTO audit_log(user_id,username,action,entity,entity_id,details) VALUES(?,?,?,?,?,?)',
