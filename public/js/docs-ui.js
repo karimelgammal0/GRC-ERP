@@ -26,9 +26,9 @@ export function docScreen(cfg) {
       // تاب Draft: مستندات اتبدأت ولسه متحفظتش (مسودات المستخدم الحالي بس)
       const canNew = canNewNow();
       const btnDocs = h('button.btn.sm.primary', { onclick: () => setMode('docs') }, 'المستندات');
-      const btnDraft = h('button.btn.sm', { onclick: () => setMode('draft') }, 'Draft');
+      const btnDraft = h('button.btn.sm', { onclick: () => setMode('draft') }, 'مسودات');
       const tabs = canNew ? h('div', { style: { display: 'flex', gap: '8px', margin: '4px 0 10px' } }, btnDocs, btnDraft) : null;
-      const draftRows = async () => { const rows = await GET('/doc/drafts', { scope }); btnDraft.textContent = rows.length ? `Draft (${rows.length})` : 'Draft'; return rows; };
+      const draftRows = async () => { const rows = await GET('/doc/drafts', { scope }); btnDraft.textContent = rows.length ? `مسودات (${rows.length})` : 'مسودات'; return rows; };
       const openDraft = (r) => showEditor(null, { ...r.payload }, r.id);
       const loadDrafts = guard(async () => {
         const rows = await draftRows();

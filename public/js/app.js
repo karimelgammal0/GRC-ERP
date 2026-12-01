@@ -89,10 +89,12 @@ function shell() {
       h('div.mb-title', pageTitle || 'سيف لصناعة مواد البناء'));
     tabbar.replaceChildren(...TABS.filter(([id]) => id === 'more' || NAV.some((x) => x.id === id && groupOk(x))).map(([id, ico, t, href]) => h('a' + (id === tabId ? '.on' : ''), { href }, h('span.t-ico', ico), t)));
   };
+  // عنوان الشريط العلوي = عنوان الصفحة نفسها (بدل تكراره تحت الشريط) — بيتحدّث بعد ما الصفحة تترسم
+  const syncTitle = () => { const t = view.querySelector('.page-head h2')?.textContent?.trim(); const el = mbar.querySelector('.mb-title'); view.classList.toggle('mb-has-title', !!t); if (t && el) el.textContent = t; };
   const origDraw = draw;
   const drawAll = () => { origDraw(); drawMobile(); };
   drawAll();
-  return { view, draw: drawAll };
+  return { view, draw: drawAll, syncTitle };
 }
 function menuScreen(view, id) {
   const btn = (href, ico, label, cls = '') => h('a.mbtn' + cls, { href }, h('span.mbtn-ico', ico), h('span', label));
@@ -141,7 +143,7 @@ async function route() {
   S.view.replaceChildren(h('div.empty-state', 'جاري التحميل…'));
   try { await loadLookups(); } catch { /* نكمل بالقوائم الحالية */ } // تحديث أسماء المشروعات والبنود وغيرها عند كل فتح شاشة
   try { await it[2](S.view, params); } catch (e) { S.view.replaceChildren(h('div.note.bad', 'خطأ: ' + e.message)); }
-  window.scrollTo(0, 0);
+  S.syncTitle?.(); window.scrollTo(0, 0);
 }
 async function boot() {
   try { META.me = await GET('/me'); } catch { return loginView(); }

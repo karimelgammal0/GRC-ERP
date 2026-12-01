@@ -350,3 +350,23 @@ option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
 
 /* صفحة بجداول كلها متوسّطة (سلف خارجية) */
 .ctr-tbl .tbl th, .ctr-tbl .tbl td, .ctr-tbl .tbl td.num { text-align: center; }
+
+/* الوصول السريع + أسطر الكروت */
+.shortcuts { display: flex; flex-wrap: wrap; gap: 10px; }
+.kpi em .sub + .sub::before { content: ' · '; }
+@media (max-width: 900px) {
+  /* العنوان بيظهر في الشريط العلوي بس */
+  .mb-has-title .page-head h2 { display: none; }
+  .mb-has-title .page-head:not(:has(> :not(h2):not(.grow))) { display: none; }
+  .shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .shortcuts .btn { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 48px; padding: 8px 10px; white-space: normal; line-height: 1.35; font-size: 14px; }
+  .kpi em .sub { display: block; } .kpi em .sub + .sub::before { content: none; }
+  .mb-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+.filter-toggle { display: none; }
+@media (max-width: 900px) {
+  .filters.collapsible .filter-toggle { display: flex; width: 100%; justify-content: center; }
+  .filters.collapsed > :not(.filter-toggle) { display: none !important; }
+  .filters.collapsed { padding-block: 8px; }
+}
