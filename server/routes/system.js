@@ -137,7 +137,7 @@ export async function systemRouter() {
 
   // ----- إعدادات عامة وربط الحسابات والترقيم -----
   r.put('/settings', async (req, res) => {
-    const ok = ['company_name', 'company_logo', 'currency', 'opening_date', 'allow_negative_stock', 'profit_pct', ...Object.keys(ACC_KEYS)];
+    const ok = ['company_name', 'company_logo', 'currency', 'opening_date', 'allow_negative_stock', 'allow_negative_cash', 'profit_pct', ...Object.keys(ACC_KEYS)];
     for (const k of Object.keys(req.body)) {
       if (!ok.includes(k)) continue;
       if (k.startsWith('acc_')) need(req.user, 'accounts.account-links.edit', 'ليس لديك صلاحية تعديل ربط الحسابات');

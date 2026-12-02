@@ -4,7 +4,7 @@
 //  الإلغاء = عكس الأثر + status='void'. مفيش مستند بيتمسح.
 // ============================================================
 import { all, get, run, val, tx, insertRow, updateRow, AppError, r2, r4, num } from '../db.js';
-import { acc, nextNo, audit, needFields, assertCostMonthOpen } from './core.js';
+import { acc, getSetting, nextNo, audit, needFields, assertCostMonthOpen } from './core.js';
 import { postJournal, replaceJournal, deleteJournals } from './gl.js';
 import { addMove, settle, removeMoves, stockOf, stockAsOf, lastKnownCost, onRecost } from './stock.js';
 
@@ -876,6 +876,21 @@ async function cashSide(v) {
   if (v.treasury_id) return { account_id: await val('SELECT account_id FROM treasuries WHERE id=?', v.treasury_id), treasury_id: v.treasury_id };
   return { account_id: await acc('acc_custody'), custodian_id: v.custodian_id };
 }
+/** منع الصرف على المكشوف: رصيد الخزينة/البنك/العهدة (لحد تاريخ السند) ما ينزلش تحت الصفر — إلا لو الإعداد «السماح بالسحب على المكشوف للخزن» = نعم */
+async function assertCashEnough(lines, date) {
+  if (await getSetting('allow_negative_cash', '0') === '1') return;
+  const outs = lines.filter((l) => num(l.credit) > 0 && (l.treasury_id || l.custodian_id));
+  const seen = new Set();
+  for (const l of outs) {
+    const key = l.treasury_id ? 't' + l.treasury_id : 'c' + l.custodian_id; if (seen.has(key)) continue; seen.add(key);
+    const bal = r2(await val(`SELECT COALESCE(SUM(jl.debit-jl.credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id WHERE je.date<=? AND ${l.treasury_id ? 'jl.treasury_id' : 'jl.custodian_id'}=?${l.treasury_id ? '' : ` AND jl.account_id=${Number(await acc('acc_custody'))}`}`, date, l.treasury_id || l.custodian_id));
+    if (bal < -0.004) {
+      const name = l.treasury_id ? await val('SELECT name FROM treasuries WHERE id=?', l.treasury_id) : await val('SELECT name FROM custodians WHERE id=?', l.custodian_id);
+      throw new AppError(`رصيد ${l.treasury_id ? 'الخزينة/البنك' : 'العهدة'} «${name}» مش كفاية (الرصيد بعد السند ${fmt2(bal)}) — أودع أو حوّل مبلغ الأول`);
+    }
+  }
+}
+const fmt2 = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 async function sourceCheck(p) {
   if (!!p.treasury_id === !!p.custodian_id) throw new AppError('حدد مصدر الدفع: خزينة أو عهدة (واحد فقط)');
   if (p.treasury_id) await must('treasuries', p.treasury_id, 'الخزينة'); else await must('custodians', p.custodian_id, 'صاحب العهدة');
@@ -897,14 +912,14 @@ async function allocateToInvoices(voucherId, supplierId, amount) {
 DOCS.voucher = {
   table: 'vouchers', lines: 'voucher_lines', fk: 'voucher_id', requireLines: false,
   seq: (p) => (p.kind === 'disbursement' ? 'v_expense' : p.kind === 'collection' ? 'v_receipt' : `v_${p.kind}`),
-  lineCols: ['payment_type_id', 'party_id', 'amount', 'project_id', 'item_id', 'stage_id', 'notes'],
+  lineCols: ['payment_type_id', 'party_id', 'amount', 'project_id', 'item_id', 'stage_id', 'certificate_id', 'notes'],
   blank: (l) => !l.payment_type_id && !l.party_id && !num(l.amount) && !String(l.notes || '').trim(),
   cols: ['date', 'kind', 'treasury_id', 'custodian_id', 'to_treasury_id', 'supplier_id', 'category_id', 'account_id', 'project_id', 'item_id', 'stage_id', 'amount', 'description', 'ref_no'],
   async enrich(h) {
     h.allocations = await all('SELECT * FROM voucher_allocations WHERE voucher_id=?', h.id);
     h.wage_links = await all('SELECT * FROM voucher_wage_links WHERE voucher_id=?', h.id);
   },
-  async validate(p, lines) {
+  async validate(p, lines, id) {
     if (!VOUCHER_KINDS[p.kind]) throw new AppError('نوع السند غير معروف');
     if (p.kind === 'collection') {
       if (!lines.length) throw new AppError('أضف سطر مقبوضات واحد على الأقل');
@@ -922,6 +937,16 @@ DOCS.voucher = {
         if (!(l.amount > 0)) throw new AppError(at + 'القيمة لازم تكون أكبر من صفر');
         if (t.link === 'account' && !party.postable) throw new AppError(at + 'اختر حساب فرعي (يقبل قيود)');
         l.stage_id = null;
+        // تخصيص التحصيل على مستخلص: لنفس العميل، معتمد، وبحد أقصى المتبقي منه (إجمالي الأسطر على نفس المستخلص في السند)
+        if (t.link === 'client' && l.certificate_id) {
+          const cert = await get('SELECT * FROM client_certificates WHERE id=?', l.certificate_id);
+          if (!cert || cert.status !== 'posted') throw new AppError(at + 'المستخلص غير موجود أو ملغي');
+          if (Number(cert.client_id) !== Number(l.party_id)) throw new AppError(at + 'المستخلص ده مش بتاع العميل المختار');
+          const already = lines.slice(0, i).filter((x) => Number(x.certificate_id) === Number(cert.id)).reduce((a, x) => a + r2(x.amount), 0);
+          const remaining = r2(num(cert.net) - num(cert.paid_amount) - already);
+          if (l.amount > remaining + 0.004) throw new AppError(at + `المبلغ أكبر من المتبقي على المستخلص ${cert.no} (${remaining})`);
+          l.project_id = cert.project_id;
+        } else l.certificate_id = null;
         if (l.project_id) await must('projects', l.project_id, 'المشروع');
         await checkDims(l.project_id, l.item_id, null, false);
         sum += l.amount;
@@ -1014,7 +1039,10 @@ DOCS.voucher = {
       for (const l of doc.lines) {
         const t = types[l.payment_type_id] ||= await get('SELECT * FROM receipt_types WHERE id=?', l.payment_type_id);
         const note = String(l.notes || '').trim() || null;
-        if (t.link === 'client') lines.push(cr(await acc('acc_ar'), l.amount, { client_id: l.party_id, project_id: l.project_id, item_id: l.item_id, description: note }));
+        if (t.link === 'client') {
+          lines.push(cr(await acc('acc_ar'), l.amount, { client_id: l.party_id, project_id: l.project_id, item_id: l.item_id, description: note }));
+          if (l.certificate_id) await run('UPDATE client_certificates SET paid_amount=paid_amount+? WHERE id=?', r2(l.amount), l.certificate_id);
+        }
         else if (t.link === 'supplier') lines.push(cr(await acc('acc_ap'), l.amount, { supplier_id: l.party_id, description: note }));
         else if (t.link === 'employee') lines.push(cr(await acc('acc_employee_advances'), l.amount, { employee_id: l.party_id, project_id: l.project_id, description: note }));
         else if (t.link === 'custodian') lines.push(cr(await acc('acc_custody'), l.amount, { custodian_id: l.party_id, description: note }));
@@ -1092,8 +1120,10 @@ DOCS.voucher = {
       if (Math.abs(expDebit - costed) > 0.01) throw new AppError(`تسكين التكلفة: مصروفات السند على حسابات المصروفات (${expDebit}) لا تساوي سطور التكلفة المتولّدة (${costed}) — راجع أنواع الدفع وفئات المصروفات`);
     }
     await postJournal({ date: doc.date, source_type: 'voucher', source_id: doc.id, description: `${VOUCHER_KINDS[k]} ${doc.no} — ${desc}`, lines });
+    await assertCashEnough(lines.filter(Boolean), doc.date);
   },
   async unpost(cur) {
+    for (const l of await all('SELECT certificate_id, amount FROM voucher_lines WHERE voucher_id=? AND certificate_id IS NOT NULL', cur.id)) await run('UPDATE client_certificates SET paid_amount=MAX(0,paid_amount-?) WHERE id=?', l.amount, l.certificate_id);
     for (const l of await all('SELECT * FROM voucher_wage_links WHERE voucher_id=?', cur.id)) {
       if (l.sheet_id) await run('UPDATE labor_sheets SET paid_amount=MAX(0,paid_amount-?) WHERE id=?', l.amount, l.sheet_id);
       else await run('UPDATE payroll_runs SET paid_amount=MAX(0,paid_amount-?) WHERE id=?', l.amount, l.run_id);

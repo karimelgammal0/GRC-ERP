@@ -35,19 +35,32 @@ function disbursementHeader(ctx) {
     { k: 'description', l: 'البيان', t: 'text', wide: true }];
 }
 const PAY_REF = { supplier: 'suppliers', expense: 'expense_categories', client: 'clients', employee: 'employees', custodian: 'custodians', account: 'accounts' };
-const mkLines = ({ typeList, typeLabel, kind, title, withStage }) => ({
+// مستخلصات العميل المفتوحة للتحصيل (بتتحمّل مرة لكل عميل)
+const CERTS = {};
+const loadCerts = async (clientId, include) => { const k = clientId + ':' + (include || 0); if (!CERTS[k]) CERTS[k] = await GET('/p3/open-certificates', { client_id: clientId, include: include || 0 }); return CERTS[k]; };
+const certCol = { k: 'certificate_id', l: 'المستخلص (اختياري)', w: '17%', render: (l, ctx, readonly) => {
+  const t = byId('receipt_types', l.payment_type_id);
+  if (!t || t.link !== 'client' || !l.party_id) return h('small.muted', '—');
+  const key = l.party_id + ':' + (l.certificate_id || 0);
+  if (!CERTS[key]) { loadCerts(l.party_id, l.certificate_id).then(() => ctx.setLines(ctx.lines)); return h('small.muted', 'جاري التحميل…'); }
+  const sel = h('select', { disabled: readonly, onchange: (e) => { const id = Number(e.target.value) || null; l.certificate_id = id; const c = CERTS[key].find((x) => x.id === id); if (c) { l.project_id = c.project_id; if (!l.amount) l.amount = c.remaining; } ctx.setLines(ctx.lines); } },
+    h('option', { value: '' }, 'تحصيل على الحساب (بدون مستخلص)'), ...CERTS[key].map((c) => h('option', { value: c.id, selected: Number(l.certificate_id) === c.id }, `${c.no} — ${c.project_name} — متبقي ${fmt(c.remaining)}`)));
+  return sel;
+} };
+const mkLines = ({ typeList, typeLabel, kind, title, withStage, withCert }) => ({
   title, addLabel: '＋ سطر جديد', show: (hd) => hd.kind === kind,
-  blank: () => ({ payment_type_id: null, party_id: null, amount: null, project_id: null, item_id: null, stage_id: null, notes: '' }),
+  blank: () => ({ payment_type_id: null, party_id: null, certificate_id: null, amount: null, project_id: null, item_id: null, stage_id: null, notes: '' }),
   cols: [
     { k: 'payment_type_id', l: typeLabel, t: 'fk', ref: typeList, w: '14%', onChange: (v, l, c) => { l.party_id = null; c.setLines(c.lines); } },
     { k: 'party_id', l: 'الاسم', w: '20%', render: (l, ctx, readonly) => {
       const t = byId(typeList, l.payment_type_id);
       if (!t) return h('small.muted', 'اختر ' + typeLabel + ' أولاً');
       const ref = PAY_REF[t.link];
-      const c = combo({ list: ref, value: l.party_id, filter: ref === 'accounts' ? ACC_F : undefined, onChange: (v) => { l.party_id = v; } });
+      const c = combo({ list: ref, value: l.party_id, filter: ref === 'accounts' ? ACC_F : undefined, onChange: (v) => { if (l.party_id !== v) l.certificate_id = null; l.party_id = v; } });
       if (readonly) c.querySelector('input').disabled = true;
       return c;
     } },
+    ...(withCert ? [certCol] : []),
     { k: 'amount', l: 'القيمة', t: 'number', w: '110px' },
     { k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true, w: '15%', onChange: (v, l, c) => { const it = byId('project_items', l.item_id); if (it && it.project_id !== v) { l.item_id = null; c.setLines(c.lines); } } },
     { k: 'item_id', l: 'البند', t: 'fk', ref: 'project_items', combo: true, w: '15%', filter: (x, l) => !l.project_id || x.project_id === l.project_id },
@@ -55,7 +68,7 @@ const mkLines = ({ typeList, typeLabel, kind, title, withStage }) => ({
     { k: 'notes', l: 'ملاحظات', t: 'text' }],
 });
 const disbLines = mkLines({ typeList: 'payment_types', typeLabel: 'نوع الدفع', kind: 'disbursement', title: 'المصروفات والمدفوعات — أضف أكتر من سطر في نفس السند', withStage: true });
-const collLines = mkLines({ typeList: 'receipt_types', typeLabel: 'نوع المقبوض', kind: 'collection', title: 'المقبوضات — أضف أكتر من سطر في نفس السند', withStage: false });
+const collLines = mkLines({ typeList: 'receipt_types', typeLabel: 'نوع المقبوض', kind: 'collection', title: 'المقبوضات — أضف أكتر من سطر في نفس السند', withStage: false, withCert: true });
 
 function voucherScreen({ title, noun, kinds, newLabel, note, perm, only, newKind, srcLabel, unified }) {
   const listMulti = kinds.length > 1; const multi = listMulti && !newKind; const LEGACY = new Set(['receipt', 'payment_other', 'expense', 'supplier_payment']); const kindOpts = () => kinds.map((k) => [k, META.voucher_kinds[k] + (unified ? (LEGACY.has(k) ? ' (قديم)' : '') : newKind && LEGACY.has(k) ? ' (قديم)' : '')]);

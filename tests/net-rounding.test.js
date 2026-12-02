@@ -4,7 +4,7 @@ const { all, val, initSchema, insertRow } = await import('../server/db.js');
 await initSchema();
 const { seedAll } = await import('../server/lib/seed.js');
 const { saveDoc } = await import('../server/lib/docs.js');
-await seedAll();
+await seedAll(); await (await import('../server/lib/core.js')).setSetting('allow_negative_cash', '1');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const U = { id: 1, username: 'test' };

@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const near = (a, b, m, t = 0.011) => ok(Math.abs(a - b) <= t, `${m}: got ${a}, expected ${b}`);
 const throws = async (fn, re, m) => { try { await fn(); ok(false, `${m} — expected error`); } catch (e) { ok(e instanceof AppError && re.test(e.message), `${m} — got: ${e.message}`); } };
-await seedAll();
+await seedAll(); await (await import('../server/lib/core.js')).setSetting('allow_negative_cash', '1');
 const st = Object.fromEntries((await all('SELECT id,name FROM stages')).map((s) => [s.name, s.id]));
 const unit = await val('SELECT id FROM units LIMIT 1'); const prj = await val('SELECT id FROM projects LIMIT 1');
 const mk = async (code, name) => { await run('INSERT INTO materials(code,name,unit_id) VALUES(?,?,?)', code, name, unit); return await val('SELECT id FROM materials WHERE code=?', code); };

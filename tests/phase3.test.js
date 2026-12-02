@@ -88,6 +88,17 @@ near(await bal('1234'), 407, 'المحتجز لدى العميل'); near(await b
 await throws(() => saveDoc('client_certificate', { date: '2026-07-31', project_id: prj, lines: [{ delivery_line_id: avail[0].delivery_line_id }] }, null, U), /داخل بالفعل/, 'بند داخل في مستخلص تاني');
 await throws(() => voidDoc('delivery_note', d1.id, U), /المستخلص/, 'منع إلغاء إذن داخل في مستخلص');
 ok((await P3.certifiableLines(prj, {})).length === 2, 'المتاح بعد المستخلص = 2');
+// ===== تحصيل المستخلص من سند المقبوضات (3-ز) =====
+const trs = await val(`SELECT id FROM treasuries WHERE type<>'bank' ORDER BY id LIMIT 1`);
+const rtC = await insertRow('receipt_types', { code: 'RT-CERT', name: 'تحصيل مستخلص', link: 'client' }, ['code', 'name', 'link']);
+const coll = (amt, certId = cert.id) => saveDoc('voucher', { date: '2026-08-05', kind: 'collection', treasury_id: trs, lines: [{ payment_type_id: rtC, party_id: cert.client_id, amount: amt, certificate_id: certId }] }, null, U);
+const c1 = await coll(3000); near(await val('SELECT paid_amount FROM client_certificates WHERE id=?', cert.id), 3000, 'تحصيل جزئي على المستخلص');
+near(await val('SELECT project_id FROM voucher_lines WHERE voucher_id=?', c1.id), prj, 'المشروع اتحدد من المستخلص');
+await throws(() => coll(5000), /أكبر من المتبقي/, 'منع تحصيل أكبر من متبقي المستخلص');
+await throws(() => voidDoc('client_certificate', cert.id, U), /تحصيل/, 'منع إلغاء مستخلص عليه تحصيل');
+const c2 = await coll(cert.net - 3000); near(await val('SELECT net-paid_amount FROM client_certificates WHERE id=?', cert.id), 0, 'المستخلص اتسدد بالكامل');
+await voidDoc('voucher', c1.id, U); near(await val('SELECT paid_amount FROM client_certificates WHERE id=?', cert.id), cert.net - 3000, 'إلغاء سند التحصيل رجّع المتبقي');
+await voidDoc('voucher', c2.id, U); near(await val('SELECT paid_amount FROM client_certificates WHERE id=?', cert.id), 0, 'إلغاء السندين = المستخلص مفتوح');
 await voidDoc('client_certificate', cert.id, U); ok(!(await val('SELECT mold_cert_id FROM costing_runs WHERE month=? AND project_id=?', '2026-06', prj)), 'إلغاء المستخلص حرّر قوالب الشهر'); ok((await P3.certifiableLines(prj, {})).length === 3, 'إلغاء المستخلص رجّع البنود'); near(await bal('1234'), 0, 'المحتجز اتلغى');
 
 console.log('▶ إعادة التقييم وإعادة الفتح');
