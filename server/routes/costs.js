@@ -4,6 +4,7 @@ import { audit } from '../lib/core.js';
 import * as P3 from '../lib/phase3.js';
 import { monthState, approveMonth, reopenMonth } from '../lib/monthclose.js';
 import { costControl, costControlProjects } from '../lib/control.js';
+import { costGlRecon } from '../lib/recon.js';
 import { getAlloc } from '../lib/alloc.js';
 import { getConfig, basisCandidates, basisOf, productKinds, kindOf as kindFor, saveConfig, getSheet, savePeriod, history } from '../lib/costing.js';
 
@@ -35,6 +36,7 @@ export function costsRouter() {
   });
   // ---- مراقبة التكاليف: عرض ومقارنة فقط (مفيش كتابة) ----
   r.get('/control', async (req, res) => { need(req.user, 'costs.control'); res.json(await costControl({ from: String(req.query.from || ''), to: String(req.query.to || ''), kind: req.query.kind || '' })); });
+  r.get('/recon', async (req, res) => { need(req.user, 'costs.control'); res.json(await costGlRecon({ from: String(req.query.from || ''), to: String(req.query.to || '') })); });
   r.get('/control/projects', async (req, res) => { need(req.user, 'costs.control'); res.json(await costControlProjects(String(req.query.month || ''), String(req.query.kind || ''))); });
   r.get('/history', async (req, res) => { need(req.user, 'costs.history'); res.json(await history(req.query)); });
   return r;
