@@ -435,6 +435,7 @@ ok(lp.has('finance.expenses') && lp.has('finance.custody'), 'صلاحيات سد
   ok(Math.abs((await bal()) - b0) < 0.01, 'الصرف المرفوض ما غيّرش رصيد الخزينة');
   await setSetting('allow_negative_cash', '1');
 }
+{ const { costGlRecon } = await import('../server/lib/recon.js'); const rc = await costGlRecon(); ok(rc.mismatches.length === 0 && rc.by_type.length >= 4, 'تسوية الأستاذ مع سطور التكلفة: متطابقة لكل المستندات ' + JSON.stringify(rc.mismatches.slice(0, 3))); }
 server.close();
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} اختبار نجح، ${fail} فشل`);

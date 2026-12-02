@@ -204,8 +204,11 @@ function allocDetails(a) {
 const LV = { ok: ['سليم', 'ok'], warn: ['راجع الفرد', 'warn'], bad: ['انحراف كبير', 'bad'], na: ['—', ''] };
 const pctTxt = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${fq(v)}%`);
 export async function controlPage(root, params = {}) {
-  const host = h('div'); let data = null, kind = params.kind || '';
-  const fb = filterBar([{ k: 'from', l: 'من شهر', t: 'month', req: 1 }, { k: 'to', l: 'إلى شهر', t: 'month', req: 1 }], async (v) => { data = await GET('/costs/control', { from: v.from, to: v.to }); draw(); },
+  const host = h('div'); let data = null, recon = null, kind = params.kind || '';
+  const SRC = { issue: 'أذونات الصرف', labor: 'يوميات العمالة', payroll: 'الرواتب', voucher: 'سندات المصروفات', adjustment: 'الجرد والتسويات' };
+  const reconCard = () => (recon ? card('تسوية الأستاذ مع سطور التكلفة', h('div', h('div.note', recon.mismatches.length ? `فيه ${recon.mismatches.length} مستند صافي سطور تكلفته مختلف عن قيده — راجعهم (التقارير والأستاذ مش متطابقين).` : 'متطابقة: سطور التكلفة (للتقارير) = حركة حسابات التكلفة في الأستاذ لكل المستندات.'),
+    table({ name: 'تسوية-التكلفة', rows: recon.by_type, compact: true, empty: 'لا توجد حركة', cols: [{ k: 'source_type', l: 'المصدر', render: (r) => h('b', SRC[r.source_type] || r.source_type), text: (r) => SRC[r.source_type] || r.source_type }, { k: 'docs', l: 'المستندات', num: true }, { k: 'cost', l: 'سطور التكلفة', num: true, fmt: (n) => fmt(n) }, { k: 'gl', l: 'الأستاذ', num: true, fmt: (n) => fmt(n) }, { k: 'diff', l: 'الفرق', num: true, fmt: (n) => fmt(n) }] }))) : h('div'));
+  const fb = filterBar([{ k: 'from', l: 'من شهر', t: 'month', req: 1 }, { k: 'to', l: 'إلى شهر', t: 'month', req: 1 }], async (v) => { data = await GET('/costs/control', { from: v.from, to: v.to }); recon = await GET('/costs/recon', { from: v.from + '-01', to: v.to + '-31' }).catch(() => null); draw(); },
     { from: today().slice(0, 4) + '-01', to: curMonth() });
   const showProjects = guard(async (r) => {
     const d = await GET('/costs/control/projects', { month: r.month, kind: r.kind });
@@ -247,6 +250,7 @@ export async function controlPage(root, params = {}) {
           { k: 'price', l: 'سعر المتر', num: true, fmt: blank }, { k: 'price_if_implied', l: 'سعره بالفرد الفعلي', num: true, fmt: blank }, { k: 'absorption', l: 'فرق الامتصاص', num: true, fmt: blank },
           { k: 'problems', l: 'ملاحظات', render: (r) => (r.problems.length ? h('span', { style: { color: 'var(--bad)' } }, r.problems.join(' — ')) : ''), text: (r) => r.problems.join(' ') }] }),
       h('div.hint', 'اضغط على أي صف عشان تشوف المشروعات: مين بياخد أساس أكتر من أمتاره المسجّلة.'), box);
+    host.append(reconCard());
   };
   root.replaceChildren(pageHead('مراقبة التكاليف'), fb, host); fb.run();
 }
