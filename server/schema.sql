@@ -661,6 +661,8 @@ CREATE TABLE IF NOT EXISTS client_certificates ( -- مستخلص العميل
   notes TEXT, status TEXT NOT NULL DEFAULT 'posted',
   created_by INTEGER, created_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
 );
+ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS paid_amount NUMERIC NOT NULL DEFAULT 0;   -- المحصّل من سندات المقبوضات
+ALTER TABLE voucher_lines ADD COLUMN IF NOT EXISTS certificate_id INTEGER;                          -- سطر مقبوضات عميل مخصّص على مستخلص
 ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_cost NUMERIC NOT NULL DEFAULT 0;     -- كارت القوالب: التكلفة + نسبة الربح = المبلغ
 ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_pct NUMERIC NOT NULL DEFAULT 0;
 ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS mold_amount NUMERIC NOT NULL DEFAULT 0;

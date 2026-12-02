@@ -16,7 +16,7 @@ const throws = async (fn, re, msg) => { try { await fn(); ok(false, `${msg} — 
 const section = (t) => console.log('\n▶', t);
 const U = { id: 1, username: 'test' };
 
-await seedAll();
+await seedAll(); await (await import('../server/lib/core.js')).setSetting('allow_negative_cash', '1');
 const wh = await val(`SELECT id FROM warehouses LIMIT 1`);
 const stage = Object.fromEntries((await all('SELECT id,code,name FROM stages ORDER BY seq')).map((s, i) => [['mold', 'cast', 'fin'][i], s.id]));
 const mat = async (name) => await val('SELECT id FROM materials WHERE name=?', name);
@@ -425,6 +425,16 @@ const lstC = await (await fetch(base + '/api/doc/voucher?only=custody', { header
 ok(lstC.length && lstC.every((r) => ['custody_issue', 'custody_return', 'transfer'].includes(r.kind)), 'قائمة العهد والتحويلات مدموجة');
 const lp = UP({ role: 'user', perms: JSON.stringify(['finance.supplier-payments', 'finance.transfers']) });
 ok(lp.has('finance.expenses') && lp.has('finance.custody'), 'صلاحيات سداد الموردين والتحويلات القديمة اتحوّلت للصفحات الجديدة');
+// ===== منع الصرف على المكشوف (خزينة/عهدة) =====
+{
+  const { setSetting } = await import('../server/lib/core.js');
+  await setSetting('allow_negative_cash', '0');
+  const bal = async () => Number(await val(`SELECT COALESCE(SUM(jl.debit-jl.credit),0) FROM journal_lines jl WHERE jl.treasury_id=?`, treasury));
+  const b0 = await bal();
+  await throws(async () => await saveDoc('voucher', { date: '2026-11-30', kind: 'custody_issue', treasury_id: treasury, custodian_id: cust, amount: b0 + 1000000 }, null, U), /مش كفاية/, 'منع صرف أكتر من رصيد الخزينة');
+  ok(Math.abs((await bal()) - b0) < 0.01, 'الصرف المرفوض ما غيّرش رصيد الخزينة');
+  await setSetting('allow_negative_cash', '1');
+}
 server.close();
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} اختبار نجح، ${fail} فشل`);

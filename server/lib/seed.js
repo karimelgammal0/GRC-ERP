@@ -164,7 +164,7 @@ export async function seedAll({ withSamples = true } = {}) {
     await setSetting('currency', 'ج.م');
     await setSetting('opening_date', '2026-11-01');
     await setSetting('opening_locked', '0');
-    await setSetting('allow_negative_stock', '0');
+    await setSetting('allow_negative_stock', '0'); await setSetting('allow_negative_cash', '0');
     // الفترات المالية 2026-2027
     const mon = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
     for (const y of [2026, 2027]) for (let m = 1; m <= 12; m++) {

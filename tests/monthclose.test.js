@@ -3,7 +3,7 @@ process.env.DATABASE_URL = ''; process.env.PGLITE_MEMORY = '1'; process.env.NO_L
 const { all, get, val, run, insertRow, AppError, initSchema } = await import('../server/db.js');
 await initSchema();
 const { seedAll } = await import('../server/lib/seed.js');
-await seedAll();
+await seedAll(); await (await import('../server/lib/core.js')).setSetting('allow_negative_cash', '1');
 const { savePeriod, getSheet } = await import('../server/lib/costing.js');
 const { getRun } = await import('../server/lib/phase3.js');
 const { monthState, approveMonth, reopenMonth } = await import('../server/lib/monthclose.js');

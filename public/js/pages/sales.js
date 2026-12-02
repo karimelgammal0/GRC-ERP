@@ -1,7 +1,7 @@
 // ============================================================
 //  المرحلة 3: الإنتاج التام ← التسليم للعميل ← المستخلص
 // ============================================================
-import { h, GET, POST, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can } from '../core.js';
+import { h, GET, POST, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can, payStatus } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const itemOf = (id) => byId('project_items', id);
@@ -139,7 +139,7 @@ export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'c
       notes: doc.notes, module: 'sales', by: doc.created_by_name, sign: ['المحاسب', 'المراجع', 'مدير المبيعات', 'اعتماد العميل'] });
   },
   listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'date', l: 'التاريخ' }, { k: 'client_name', l: 'العميل' }, { k: 'project_name', l: 'المشروع' },
-    { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions_total', l: 'الخصومات', num: true, fmt: (v) => fmt(v) }, { k: 'additions_total', l: 'الإضافات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+    { k: 'gross', l: 'الإجمالي', num: true, fmt: (v) => fmt(v) }, { k: 'deductions_total', l: 'الخصومات', num: true, fmt: (v) => fmt(v) }, { k: 'additions_total', l: 'الإضافات', num: true, fmt: (v) => fmt(v) }, { k: 'net', l: 'الصافي', num: true, fmt: (v) => fmt(v) }, { k: 'paid_amount', l: 'المحصّل', num: true, fmt: (v) => fmt(v) }, { k: 'rem', l: 'المتبقي', num: true, text: (r) => (r.status === 'void' ? '' : fmt(r.net - r.paid_amount)) }, { k: 'status', l: 'الحالة', render: (r) => statusBadge(payStatus(r)), text: (r) => (payStatus(r) === 'paid' ? 'مدفوع' : r.status) }],
   editor: {
     cols: 3, header: [dateF, prjF, { k: 'period_from', l: 'من تاريخ (للتحميل)', t: 'date' }, { k: 'period_to', l: 'إلى تاريخ (للتحميل)', t: 'date' }, { ...notesF }],
     onHeader: (k, v, ctx) => { if (k === 'project_id') { Object.assign(ctx.header, { mold_cost: 0, mold_pct: 0, mold_amount: 0 }); ctx.setLines([{}]); } },

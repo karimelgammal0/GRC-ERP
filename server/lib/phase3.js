@@ -414,7 +414,7 @@ DOCS.client_certificate = {
     }
     await buildCertificate(doc.id);
   },
-  async unpost(cur) { await deleteJournals('certificate', cur.id); await run('UPDATE costing_runs SET mold_cert_id=NULL WHERE mold_cert_id=?', cur.id); await run('DELETE FROM client_certificate_adjustments WHERE cert_id=?', cur.id); },
+  async unpost(cur) { if (num(cur.paid_amount) > 0.004) throw new AppError('المستخلص عليه تحصيل — ألغِ سند المقبوضات أولاً'); await deleteJournals('certificate', cur.id); await run('UPDATE costing_runs SET mold_cert_id=NULL WHERE mold_cert_id=?', cur.id); await run('DELETE FROM client_certificate_adjustments WHERE cert_id=?', cur.id); },
   async enrich(h) {
     h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id);
     h.adjustments = await all('SELECT * FROM client_certificate_adjustments WHERE cert_id=? ORDER BY id', h.id);
