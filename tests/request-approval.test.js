@@ -21,6 +21,9 @@ const po = await mk(); ok(po && po.id, 'أمر التوريد اتعمل بعد 
 // تعديل طلب معتمد (من غير أوامر) يسحب الاعتماد
 const req2 = await saveDoc('purchase_request', { date: '2026-11-20', lines: [{ material_id: mat, qty: 3 }] }, null, U);
 await approveAll(req2.id);
+let lockedReq = false; try { await saveDoc('purchase_request', { date: '2026-11-20', lines: [{ material_id: mat, qty: 5 }] }, req2.id, U); } catch (e) { lockedReq = /مقفول/.test(e.message); }
+ok(lockedReq, 'الطلب المعتمد بالكامل مقفول للتعديل');
+await run('UPDATE purchase_requests SET reopened=1 WHERE id=?', req2.id);   // إعادة فتح بصلاحية
 await saveDoc('purchase_request', { date: '2026-11-20', lines: [{ material_id: mat, qty: 5 }] }, req2.id, U);
 ok(Number(await val('SELECT COUNT(*) FROM purchase_request_approvals WHERE request_id=?', req2.id)) === 0, 'التعديل سحب الاعتمادات');
 // البداية من وظيفة منشئ الطلب: مستخدم بوظيفة تالتة في السلسلة → الخطوات بعدها بس

@@ -54,7 +54,7 @@ export function docScreen(cfg) {
       if (!doc && hasLines && !st.lines.length) st.lines = [E.lines.blank?.() || {}];
       const voided = doc?.status === 'void';
       const noEdit = !!cfg.perm && !can(cfg.perm + (doc ? '.edit' : '.create'));
-      const locked = !!cfg.lockable && doc?.status === 'posted' && doc.kind !== 'return' && !doc.reopened;
+      const locked = !!doc?.locked;   // القفل بيتحدد من السيرفر لكل أنواع المستندات المعتمدة
       const readonly = voided || noEdit || locked;
       const ctx = {
         st, get header() { return st.header; }, get lines() { return st.lines; }, doc,
@@ -165,9 +165,10 @@ export function docScreen(cfg) {
         stopDraft(); if (draftId) { try { await DEL(`/doc/drafts/${draftId}`); } catch { /* مش مؤثر */ } }
         toast(`تم الحفظ — ${saved.no}`); E.afterSave?.(saved); showList();
       });
+      const canReopen = doc ? (cfg.canReopen ? cfg.canReopen(doc) : !!cfg.perm && can(cfg.perm + '.reopen')) : false;
       const reopenIt = guard(async () => {
         if (!(await confirmBox(`إعادة فتح ${cfg.noun} ${doc.no} للتعديل؟ بعد حفظ التعديل بيتقفل تاني تلقائياً.`, 'إعادة فتح'))) return;
-        await POST(`/doc/${cfg.type}/${id}/reopen`); toast('تم فتح الإذن للتعديل'); showEditor(id);
+        await POST(`/doc/${cfg.type}/${id}/reopen`); toast(`تم فتح ${cfg.noun} للتعديل`); showEditor(id);
       });
       const restoreIt = guard(async () => {
         if (!(await confirmBox(`استرجاع ${cfg.noun} ${doc.no}؟ هيرجع معتمد وتتعاد حركة المخزون والقيود.`, 'استرجاع المستند'))) return;
@@ -189,10 +190,10 @@ export function docScreen(cfg) {
         h('div.doc-head', noEl, doc ? statusBadge(payStatus(doc)) : null, h('span.grow'),
           doc || cfg.printDraft ? h('button.btn.sm', { onclick: () => (doc ? (cfg.print ? cfg.print(cfg.printScreenOrder ? { ...doc, lines: st.lines.filter((l) => !(E.blank ? E.blank(l) : false)) } : doc) : window.print()) : cfg.printDraft(ctx)) }, '🖨 طباعة') : null,
           doc && cfg.print2 ? h('button.btn.sm', { onclick: () => cfg.print2.fn(doc) }, cfg.print2.label) : null,
-          locked && can(cfg.perm + '.reopen') ? h('button.btn.sm', { onclick: reopenIt }, '🔓 إعادة فتح') : null,
+          locked && canReopen ? h('button.btn.sm', { onclick: reopenIt }, '🔓 إعادة فتح') : null,
           doc && !voided && cfg.canVoid !== false && (!cfg.perm || can(cfg.perm + '.void')) ? h('button.btn.sm.danger', { onclick: voidIt }, 'إلغاء المستند') : null),
-        locked ? h('div.note.keep', 'الإذن معتمد ومقفول للتعديل. لإضافة بنود أنشئ إذن جديد' + (can(cfg.perm + '.reopen') ? '، أو اضغط «إعادة فتح» للتعديل عليه.' : '، أو اطلب من صاحب الصلاحية إعادة فتحه.')) : null,
-        cfg.lockable && doc?.reopened && !voided ? h('div.note.bad', 'الإذن مفتوح للتعديل — بعد حفظ التعديل بيتقفل تاني.') : null,
+        locked ? h('div.note.keep', `${cfg.noun} معتمد ومقفول للتعديل.` + (canReopen ? ' اضغط «إعادة فتح» للتعديل عليه (بيتقفل تاني بعد الحفظ).' : ' لو محتاج تعدّله اطلب من صاحب صلاحية «إعادة الفتح».')) : null,
+        doc?.reopened && !voided && !locked ? h('div.note.bad', `${cfg.noun} مفتوح للتعديل — بعد حفظ التعديل بيتقفل تاني${doc.pending !== undefined ? ' ويحتاج اعتماد من جديد' : ''}.`) : null,
         voided ? h('div.note.bad', 'هذا المستند ملغي — للعرض فقط.', doc && cfg.canVoid !== false && (!cfg.perm || can(cfg.perm + '.void')) ? h('button.btn.sm', { style: { marginInlineStart: '12px' }, onclick: restoreIt }, 'استرجاع المستند') : null) : noEdit ? h('div.note', 'عرض فقط — ليس لديك صلاحية التعديل على هذا المستند.') : null,
         doc && !readonly ? h('div.note', 'تعديل المستند يعكس أثره القديم ويرحّل الجديد تلقائياً (المخزون والتكلفة والقيود).') : null,
         E.intro ? h('div.note', E.intro) : null,

@@ -283,6 +283,8 @@ onRecost.delivery = buildDelivery;
 DOCS.delivery_note = {
   table: 'delivery_notes', lines: 'delivery_note_lines', fk: 'note_id', seq: 'delivery_note',
   cols: ['date', 'project_id', 'client_id', 'site_id', 'manual_no', 'vehicle_no', 'driver_name', 'profit_pct', 'notes'], lineCols: ['item_id', 'qty', 'notes'], blank: (l) => !l.item_id,
+  // الإذن بيتقفل لما سلسلة الاعتماد تكتمل؛ إعادة الفتح بصلاحية، وبعد التعديل بيحتاج اعتماد من جديد
+  locked: async (cur) => !cur.reopened && !!await val('SELECT COUNT(*) FROM delivery_note_approvals WHERE note_id=?', cur.id) && !(await notePending(cur.id)).length,
   async validate(p, lines, id) {
     const prj = await get('SELECT * FROM projects WHERE id=?', p.project_id);
     if (!prj) throw new AppError('اختر المشروع');

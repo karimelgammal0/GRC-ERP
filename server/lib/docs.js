@@ -42,10 +42,20 @@ const dc = (account_id, amount, extra = {}) => amount >= 0
   ? { account_id, debit: amount, credit: 0, ...extra } : { account_id, debit: 0, credit: -amount, ...extra };
 const cr = (account_id, amount, extra = {}) => dc(account_id, -amount, extra);
 
+/** المستند المعتمد (المحفوظ) بيتقفل للتعديل: الافتراضي لكل أنواع المستندات = أي مستند مش ملغي ولا مسودة وماتفتحش بصلاحية «إعادة فتح».
+ *  النوع اللي ليه قفل خاص (D.locked) بيتحكم فيه بنفسه (مثلاً طلب الشراء وإذن التسليم بيتقفلوا لما سلسلة الاعتماد تكتمل). */
+export async function isLocked(type, cur) {
+  const D = DOCS[type];
+  if (!cur || cur.status === 'void' || cur.status === 'draft') return false;
+  if (D.locked) return !!await D.locked(cur);
+  return !cur.reopened;
+}
+
 export async function getDoc(type, id) {
   const D = DOCS[type];
   const h = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
   if (!h) return null;
+  h.locked = await isLocked(type, h);
   if (D.lines) h.lines = await all(`SELECT * FROM ${D.lines} WHERE ${D.fk}=? ORDER BY id`, id);
   h.created_by_name = h.created_by ? await val('SELECT COALESCE(e.name, u.name) FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=?', h.created_by) : null;
   await D.enrich?.(h);
@@ -67,7 +77,7 @@ export async function saveDoc(type, p, id, user) {
       const cur = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
       if (!cur) throw new AppError('المستند غير موجود', 404);
       if (cur.status === 'void') throw new AppError('المستند ملغي ولا يمكن تعديله');
-      if (D.locked?.(cur)) throw new AppError('الإذن معتمد ومقفول — أضف البنود في إذن جديد، أو اطلب إعادة فتحه بصلاحية');
+      if (await isLocked(type, cur)) throw new AppError('المستند معتمد ومقفول للتعديل — اطلب إعادة فتحه من صاحب الصلاحية، أو أنشئ مستنداً جديداً');
       await D.unpost?.(cur);
       if (D.lines) await run(`DELETE FROM ${D.lines} WHERE ${D.fk}=?`, id);
       await D.validate?.(p, lines, id);
@@ -78,7 +88,7 @@ export async function saveDoc(type, p, id, user) {
       docId = await insertRow(D.table, { ...p, no, created_by: user?.id ?? null }, [...D.cols, 'no', 'created_by']);
     }
     for (const l of lines) l.id = await insertRow(D.lines, { ...l, [D.fk]: docId }, [...D.lineCols, D.fk]);
-    if (id && D.relock) await D.relock(id);
+    if (id) await run(`UPDATE ${D.table} SET reopened=0 WHERE id=?`, id);   // بعد حفظ التعديل المستند بيتقفل تاني
     const doc = await getDoc(type, docId);
     await D.post?.(doc, user, p);
     await audit(user, id ? 'edit' : 'create', type, docId, { no: doc.no });
@@ -124,6 +134,8 @@ DOCS.purchase_request = {
   table: 'purchase_requests', lines: 'purchase_request_lines', fk: 'request_id', seq: 'purchase_request',
   cols: ['date', 'requested_by_id', 'supplier_id', 'project_id', 'needed_date', 'notes'], lineCols: ['material_id', 'qty', 'notes'],
   blank: (l) => !l.material_id,
+  // الطلب بيتقفل لما سلسلة الاعتماد تكتمل (التعديل قبل كده بيسحب الاعتمادات زي ما هو)؛ إعادة الفتح بصلاحية، وبعد التعديل بيحتاج اعتماد من جديد
+  locked: async (cur) => !cur.reopened && !!await val('SELECT COUNT(*) FROM purchase_request_approvals WHERE request_id=?', cur.id) && !(await requestPending(cur.id)).length,
   async post(doc) { await ensureStartJob(doc.id); },   // عند الإنشاء: وظيفة المنشئ = نقطة بداية السلسلة
   async enrich(h) { h.start_job = await ensureStartJob(h.id); h.approvals = await all('SELECT job_name, user_name, at FROM purchase_request_approvals WHERE request_id=? ORDER BY id', h.id); h.pending = await requestPending(h.id); },
   async validate(p, lines) { if (p.supplier_id) await must('suppliers', p.supplier_id, 'المورد'); else p.supplier_id = null; for (const l of lines) { await must('materials', l.material_id, 'الصنف'); posQty(l); } },
