@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { all, get, run, val, AppError, r2 } from '../db.js';
-import { requestPending, ensureStartJob, extBalance, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
+import { requestPending, ensureStartJob, extBalance, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS, isLocked, COST_LOCKED } from '../lib/docs.js';
 import { stockOf } from '../lib/stock.js';
-import { nextNo, peekNo, audit, acc } from '../lib/core.js';
+import { nextNo, peekNo, audit, acc, assertCostMonthOpen } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
 import { insertRow } from '../db.js';
 import { notePending, noteStartJob, approveProductionLog } from '../lib/phase3.js';
@@ -189,12 +189,13 @@ export async function docRouter() {
   await r.post('/:type/:id/reopen', async (req, res) => {
     known(req.params.type); const id = Number(req.params.id);
     const type = req.params.type; const D = DOCS[type];
-    if (!D?.relock) throw new AppError('غير مدعوم');
     allow(req, type, await kindOf(type, id), 'reopen');
     const cur = await get(`SELECT * FROM ${D.table} WHERE id=?`, id); if (!cur) throw new AppError('المستند غير موجود', 404);
     if (cur.kind === 'return') throw new AppError('المرتجع غير مقفول');
-    if (cur.status !== 'posted') throw new AppError('المستند ملغي');
+    if (cur.status === 'void') throw new AppError('المستند ملغي');
     if (cur.reopened) throw new AppError('المستند مفتوح بالفعل');
+    if (!await isLocked(type, cur)) throw new AppError('المستند مش معتمد/مقفول — يتعدّل عادي');
+    if (COST_LOCKED.has(type)) await assertCostMonthOpen(cur.date, 'إعادة فتح');
     await run(`UPDATE ${D.table} SET reopened=1 WHERE id=?`, id); await audit(req.user, 'reopen', type, id, { no: cur.no });
     res.json(await getDoc(type, id));
   });

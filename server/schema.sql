@@ -453,6 +453,14 @@ ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS requested_by_id INTEGER R
 ALTER TABLE stock_issues ADD COLUMN IF NOT EXISTS received_by_id INTEGER REFERENCES employees(id);
 -- أذون الصرف/التحويل المعتمدة بتتقفل؛ reopened=1 معناها اتفتحت بصلاحية للتعديل مرة واحدة
 ALTER TABLE stock_issues ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+-- المستند المعتمد بيتقفل للتعديل؛ reopened=1 معناها اتفتح بصلاحية «إعادة فتح» للتعديل مرة واحدة (بيتقفل تاني بعد الحفظ)
+ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE goods_receipts ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE purchase_returns ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS shortcuts TEXT;
 -- الموظف المرتبط بالمستخدم: اسمه (مش اسم المستخدم) هو اللي بيظهر في التوقيعات وطباعة المستندات
 ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id INTEGER REFERENCES employees(id);
@@ -743,3 +751,8 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS ext_installment NUMERIC NOT NULL 
 ALTER TABLE cost_lines ADD COLUMN IF NOT EXISTS gl_account_id INTEGER;   -- سطر سند مدفوعات «حساب دليل» ولّد تكلفة: الحساب اللي اتقيّد عليه (للتوزيع غير المباشر)
 
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS admin_id INTEGER REFERENCES users(id);   -- معاينة: المدير اللي فتح الجلسة دي بصلاحيات مستخدم تاني (NULL = جلسة عادية)
+
+-- قفل المستند المعتمد + إعادة الفتح بصلاحية (للجداول اللي بتتعرّف بعد منطقة الـ ALTER الأولى)
+ALTER TABLE production_logs ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE client_certificates ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;

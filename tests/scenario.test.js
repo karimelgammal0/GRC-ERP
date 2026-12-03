@@ -12,6 +12,7 @@ const { setSetting, acc, getSetting } = await import('../server/lib/core.js');
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) { pass++; } else { fail++; console.log('  ✗ FAIL:', msg); } };
 const near = (a, b, msg, tol = 0.011) => ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b}`);
+const reopenDoc = async (table, id) => run(`UPDATE ${table} SET reopened=1 WHERE id=?`, id);   // نفس أثر زرار «إعادة فتح» (المستند المعتمد مقفول للتعديل)
 const throws = async (fn, re, msg) => { try { await fn(); ok(false, `${msg} — expected error`); } catch (e) { ok(e instanceof AppError && (!re || re.test(e.message)), `${msg} — got: ${e.message}`); } };
 const section = (t) => console.log('\n▶', t);
 const U = { id: 1, username: 'test' };
@@ -349,6 +350,8 @@ await voidDoc('voucher', wp.id, U); near(await sheetPaid(), 0, 'إلغاء سن�
 const wp3 = await saveDoc('voucher', { date: '2026-11-13', kind: 'wage_payment', treasury_id: treasury, amount: 200, wage_links: [{ sheet_id: sheet.id, amount: 200 }] }, null, U);
 near(await sheetPaid(), 200, 'صرف جزئي 200');
 await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, custodian_id: cust, lines: [{ payment_type_id: ptSup, party_id: sup, amount: 10 }] }, null, U), /خزينة أو عهدة/, 'خزينة وعهدة معاً');
+await throws(async () => await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, description: 'x', lines: disLines.slice(0, 2) }, dis.id, U), /مقفول/, 'السند المعتمد مقفول للتعديل');
+await reopenDoc('vouchers', dis.id);
 const dis2 = await saveDoc('voucher', { date: '2026-11-13', kind: 'disbursement', treasury_id: treasury, description: 'سند متعدد', lines: disLines.slice(0, 2) }, dis.id, U);
 near(dis2.amount, 400, 'تعديل السند حدّث الإجمالي');
 ok((await val(`SELECT COUNT(*) FROM journal_entries WHERE source_type='voucher' AND source_id=?`, dis.id)) === 1, 'التعديل استبدل القيد');
