@@ -261,10 +261,12 @@ const STEP = { approved: ['معتمد', 'ok'], draft: ['مسودة', 'warn'], ne
 export async function monthClosePage(root, params = {}) {
   const host = h('div');
   const fb = filterBar([{ k: 'month', l: 'الشهر', t: 'month', req: 1 }], async (v) => { await load(v.month || curMonth()); }, { month: params.month || curMonth() });
-  const askRecorded = (month) => new Promise((resolve) => {
-    modal({ title: 'اعتماد شهر ' + month, onClose: () => resolve(false), body: h('div', h('p', { style: { fontSize: '17px', fontWeight: '700' } }, 'هل تم تسجيل جميع المنتجات التامة خلال الشهر؟'),
-      h('div.note', 'نعم: يتم الاعتماد بالترتيب (توزيع غير المباشر ← سعر المتر لكل نوع ← تكلفة كل مشروع). لا: الاعتماد لا يتم.')),
-      buttons: [{ label: 'نعم', cls: 'ok', onClick: () => { resolve(true); }, close: true }, { label: 'لا', cls: 'danger', onClick: () => { resolve(false); }, close: true }] });
+  const askRecorded = (month, projects = []) => new Promise((resolve) => {
+    modal({ title: 'اعتماد شهر ' + month, onClose: () => resolve(false), body: h('div', h('p', { style: { fontSize: '17px', fontWeight: '700' } }, '⚠ هل سجلت إنتاج الشهر لكل العمليات؟'),
+      h('div.note.bad', 'الاعتماد بيحسب تكلفة المشروعات اللي ليها إنتاج مسجّل في الشهر بس. أي مشروع إنتاجه لسه ما اتسجلش هيتحمّل تكلفته بشكل غلط بعد الاعتماد.'),
+      h('div', { style: { margin: '8px 0 4px', fontWeight: '600' } }, `المشروعات المسجّل لها إنتاج في الشهر (${projects.length}):`),
+      h('ul', { style: { margin: '0', paddingInlineStart: '20px' } }, projects.length ? projects.map((p) => h('li', `${p.project_name} — ${fq(p.qty)} قطعة / ${fq(p.meters)} م²`)) : h('li', 'لا يوجد'))),
+      buttons: [{ label: 'تأكيد', cls: 'ok', onClick: () => { resolve(true); }, close: true }, { label: 'إغلاق', cls: 'danger', onClick: () => { resolve(false); }, close: true }] });
   });
   const showRun = guard(async (month, projectId) => {
     const nodes = await runDetailNodes(month, projectId, () => fb.run());
@@ -290,7 +292,7 @@ export async function monthClosePage(root, params = {}) {
             { k: 'status', l: 'الحالة', render: (r) => badge(RUN_ST[r.status][0], RUN_ST[r.status][1]), text: (r) => RUN_ST[r.status][0] }, { k: 'total', l: 'تكلفة المشروع', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }, { k: 'per_meter', l: 'تكلفة المتر', num: true, fmt: (n) => (n === null ? '' : fmt(n)) }] }))),
       alloc ? card('التكاليف غير المباشرة', allocDetails(alloc)) : null,
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '14px 0' } },
-        s.state !== 'closed' && can('costs.month-close.approve') ? h('button.btn.primary', { disabled: !!s.problems.length, onclick: guard(async () => { if (!(await askRecorded(month))) return; await POST('/costs/month/approve', { month, all_recorded: true }); toast('تم اعتماد الشهر'); await reload(); }) }, '✔ اعتماد الشهر') : null,
+        s.state !== 'closed' && can('costs.month-close.approve') ? h('button.btn.primary', { disabled: !!s.problems.length, onclick: guard(async () => { if (!(await askRecorded(month, s.projects))) return; await POST('/costs/month/approve', { month, all_recorded: true }); toast('تم اعتماد الشهر'); await reload(); }) }, '✔ اعتماد الشهر') : null,
         s.state !== 'open' && can('costs.month-close.reopen') ? h('button.btn.danger', { onclick: guard(async () => { if (await confirmBox('إعادة فتح الشهر بتلغي اعتماد التكلفة بالكامل (قيود وحركات مخزن التام) — مش هتنفع لو في تسليمات مبنية عليها.', 'إعادة فتح', true)) { await POST('/costs/month/reopen', { month }); toast('اتفتح'); await reload(); } }) }, 'إعادة فتح الشهر') : null));
   };
   root.replaceChildren(pageHead('اعتماد تكاليف المشروعات'), fb, host); fb.run();
