@@ -68,7 +68,7 @@ export async function saveDoc(type, p, id, user) {
       if (!cur) throw new AppError('المستند غير موجود', 404);
       if (cur.status === 'void') throw new AppError('المستند ملغي ولا يمكن تعديله');
       if (D.locked?.(cur)) throw new AppError('الإذن معتمد ومقفول — أضف البنود في إذن جديد، أو اطلب إعادة فتحه بصلاحية');
-      await D.unpost?.(cur);
+      await D.unpost?.(cur, { edit: true });
       if (D.lines) await run(`DELETE FROM ${D.lines} WHERE ${D.fk}=?`, id);
       await D.validate?.(p, lines, id);
       await updateRow(D.table, id, p, D.cols);
