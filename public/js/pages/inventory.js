@@ -220,7 +220,12 @@ export async function stockCardPage(root, params) {
           { k: 'oq', l: 'صادر: كمية', ...N(), fmt: fq }, { k: 'op', l: 'سعر', ...N(), fmt: (n) => fmt(n, 3) }, { k: 'ov', l: 'قيمة', ...N() },
           { k: 'bq', l: 'الرصيد: كمية', ...N(), fmt: fq }, { k: 'bp', l: 'سعر', ...N(), fmt: (n) => fmt(n, 3) }, { k: 'bv', l: 'قيمة', ...N() }] }));
   };
-  const fb = filterBar([{ k: 'material_id', l: 'الصنف', t: 'fk', ref: 'materials_all', combo: true, req: 1 }, { k: 'warehouse_id', l: 'المخزن (اختياري)', t: 'fk', ref: 'warehouses' }, { k: 'from', l: 'من تاريخ', t: 'date' }, { k: 'to', l: 'إلى تاريخ', t: 'date' }], run, { material_id: params.material_id ? Number(params.material_id) : null, warehouse_id: params.warehouse_id ? Number(params.warehouse_id) : null });
+  // الأصناف المعروضة بتتحدد بالمخزن المختار: مخزن المنتجات التامة ← المنتجات التامة بس، وباقي المخازن ← الأصناف العادية (ومقيّدة بفئات المخزن لو متحددة)
+  let fb = null;
+  const whOf = () => { const id = fb?.values().warehouse_id; return id ? (L.warehouses || []).find((w) => w.id === Number(id)) : null; };
+  const matFits = (m, wh) => !wh || (wh.type === 'finished' ? !!m.fg_item_id : !m.fg_item_id && (!(wh.category_ids || []).length || (wh.category_ids || []).map(Number).includes(Number(m.category_id))));
+  fb = filterBar([{ k: 'material_id', l: 'الصنف', t: 'fk', ref: 'materials_all', combo: true, req: 1, filter: (m) => matFits(m, whOf()) },
+    { k: 'warehouse_id', l: 'المخزن (اختياري)', t: 'fk', ref: 'warehouses', onChange: () => { setTimeout(() => { const mid = fb.values().material_id; const m = mid ? (L.materials_all || []).find((x) => x.id === Number(mid)) : null; if (m && !matFits(m, whOf())) fb.set('material_id', null); }, 0); } }, { k: 'from', l: 'من تاريخ', t: 'date' }, { k: 'to', l: 'إلى تاريخ', t: 'date' }], run, { material_id: params.material_id ? Number(params.material_id) : null, warehouse_id: params.warehouse_id ? Number(params.warehouse_id) : null });
   root.replaceChildren(pageHead('كارت الصنف', h('a.btn', { href: '#/inventory/balances' }, 'الأرصدة')), h('div.note', 'نفس تصميم شيت المخزون القديم: وارد / صادر / رصيد (كمية — سعر — قيمة) بالمتوسط المرجح.'), fb, host); fb.run();
 }
 
