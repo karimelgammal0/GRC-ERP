@@ -68,13 +68,17 @@ DOCS.production_log = {
     }
   },
   async post(doc) { await postProdMoves(doc); },
-  async unpost(cur) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); await removeMoves('prodlog', cur.id); },
+  // التعديل: حركات المخزن بتتبدّل مرة واحدة في post (من غير رصيد سالب مؤقت بين المسح والإضافة)؛ الإلغاء بيمسحها فعلاً
+  async unpost(cur, opts = {}) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); if (!opts.edit) await removeMoves('prodlog', cur.id); },
   async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.site_name = h.site_id ? await val('SELECT name FROM sites WHERE id=?', h.site_id) : null; h.draft = h.status === 'draft'; },
 };
 /** السجل المعتمد بيدخل الكمية مخزن المنتجات التامة فوراً بقيمة صفر (تتحدد القيمة عند اعتماد تكلفة الشهر) عشان التسليم للعميل يشتغل */
 async function postProdMoves(doc) {
-  if (doc.status !== 'posted') return;
-  const wh = await fgWarehouse(); const pairs = []; const pname = await val('SELECT name FROM projects WHERE id=?', doc.project_id);
+  // لو السجل بيتعدّل: بنمسح حركاته القديمة ونضيف الجديدة وبعدين تسوية واحدة على كل الأصناف (القديمة والجديدة) — الرفض بس لو النتيجة النهائية سالبة
+  const pairs = (await all('SELECT DISTINCT warehouse_id w, material_id m FROM stock_moves WHERE doc_type=? AND doc_id=?', 'prodlog', doc.id)).map((r) => [r.w, r.m]);
+  await run('DELETE FROM stock_moves WHERE doc_type=? AND doc_id=?', 'prodlog', doc.id);
+  if (doc.status !== 'posted') { await settle(pairs); return; }
+  const wh = await fgWarehouse(); const pname = await val('SELECT name FROM projects WHERE id=?', doc.project_id);
   for (const l of doc.lines) {
     const mat = await fgMaterial(l.item_id);
     await addMove({ date: doc.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: num(l.qty), value: 0, doc_type: 'prodlog', doc_id: doc.id, line_id: l.id, party: `إنتاج تام ${doc.no}`, notes: pname });

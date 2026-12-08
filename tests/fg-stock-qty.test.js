@@ -27,6 +27,14 @@ const posted = await saveDoc('production_log', { date: '2026-11-11', project_id:
 ok(await stockQty() === 15, 'سجل معتمد مباشرة دخل المخزن');
 const dn = await saveDoc('delivery_note', { date: '2026-11-12', project_id: prj, lines: [{ item_id: item, qty: 12 }] }, null, admin);
 ok(await stockQty() === 3, 'التسليم اشتغل على الكمية قبل اعتماد التكلفة');
+// تعديل سجل إنتاج اتسلّم من كميته: الزيادة مسموحة، والنقص تحت المسلّم مرفوض (من غير رصيد سالب مؤقت أثناء التعديل)
+await run('UPDATE production_logs SET reopened=1 WHERE id=?', posted.id);
+await saveDoc('production_log', { date: '2026-11-11', project_id: prj, lines: [{ item_id: item, qty: 8 }] }, posted.id, admin);
+ok(await stockQty() === 6, 'زيادة كمية سجل اتسلّم منه اشتغلت (الرصيد 6)');
+await run('UPDATE production_logs SET reopened=1 WHERE id=?', posted.id);
+await throws(() => saveDoc('production_log', { date: '2026-11-11', project_id: prj, lines: [{ item_id: item, qty: 1 }] }, posted.id, admin), /لا يكفي/, 'نقص الكمية تحت المسلّم مرفوض');
+ok(await stockQty() === 6 && Number(await val('SELECT qty FROM production_log_lines WHERE log_id=?', posted.id)) === 8, 'الرفض ما غيّرش حاجة');
+await run('UPDATE production_logs SET reopened=0 WHERE id=?', posted.id);
 await throws(() => voidDoc('production_log', posted.id, admin), /./, 'مينفعش تلغي إنتاج اتسلّم من كميته');
 for (const j of await P3.notePending(dn.id)) await run("INSERT INTO delivery_note_approvals(note_id, job_name, user_id, user_name, at) VALUES(?,?,1,'x','t')", dn.id, j);
 const avail = await P3.certifiableLines(prj, {});
@@ -42,6 +50,6 @@ const fm2 = await P3.fgMaterial(item2);
 ok(Number(await val('SELECT category_id FROM materials WHERE id=?', fm2)) === cat, 'صنف التام الجديد بياخد فئة البند وقت إنشائه');
 
 const rep = await P3.quantitiesReport('2026-11', prj);
-ok(rep[0].contract_qty === null && rep[0].stock === 3 && rep[0].remaining === -15, 'التقرير: المطلوب فاضي، الرصيد 3، المتبقي = −المنتج');
+ok(rep[0].contract_qty === null && rep[0].stock === 6 && rep[0].remaining === -18, 'التقرير: المطلوب فاضي، الرصيد 6، المتبقي = −المنتج');
 
 console.log(`fg-stock-qty: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
