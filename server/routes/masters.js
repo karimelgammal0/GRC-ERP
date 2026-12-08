@@ -16,7 +16,7 @@ export const MASTERS = {
   units: { title: 'الوحدات', table: 'units', seq: 'unit',
     fields: [T('name', 'الاسم', 'text', { req: 1 }), T('sub_unit_id', 'الوحدة الفرعية (اختياري)', 'fk', { ref: 'units' }), T('sub_factor', 'المعدل: 1 وحدة رئيسية = كم فرعية', 'number', { min: 0 })],
     cols: ['code', 'name', 'sub_unit_id', 'sub_factor'], used: [['materials', 'unit_id'], ['project_items', 'unit_id'], ['units', 'sub_unit_id']] },
-  material_categories: { title: 'فئات الأصناف', table: 'material_categories', seq: 'material_category', fields: [T('name', 'الاسم', 'text', { req: 1 })], cols: ['code', 'name'], used: [['materials', 'category_id']] },
+  material_categories: { title: 'فئات الأصناف', table: 'material_categories', seq: 'material_category', fields: [T('name', 'الاسم', 'text', { req: 1 })], cols: ['code', 'name'], used: [['materials', 'category_id'], ['project_items', 'category_id']] },
   materials: {
     title: 'الأصناف', table: 'materials', seq: 'material',
     fields: [T('name', 'اسم الصنف', 'text', { req: 1 }), T('category_id', 'الفئة', 'fk', { ref: 'material_categories' }), T('unit_id', 'وحدة القياس', 'fk', { ref: 'units', req: 1 }),
@@ -42,8 +42,9 @@ export const MASTERS = {
     title: 'بنود المشروعات', table: 'project_items', seq: 'project_item',
     fields: [T('project_id', 'المشروع', 'fk', { ref: 'projects', req: 1 }), T('name', 'اسم البند', 'text', { req: 1 }), T('unit_id', 'الوحدة', 'fk', { ref: 'units' }),
       T('area_m2', 'المتر المسطح للقطعة الواحدة (م²)', 'number', { help: 'بيتحسب عليه توزيع التكلفة ومتر الإنتاج التام — مطلوب لأي بند هيتسجّل له إنتاج' }),
-      T('kind', 'نوع المنتج التام (يحدد سعر المتر)', 'select', { optionsFrom: 'finished_types', req: 1 }), T('notes', 'ملاحظات', 'textarea')],
-    cols: ['code', 'name', 'project_id', 'unit_id', 'area_m2', 'kind'], used: [['production_log_lines', 'item_id'], ['delivery_note_lines', 'item_id'], ['stock_issues', 'item_id'], ['stock_issue_lines', 'item_id'], ['cost_lines', 'item_id'], ['labor_sheet_lines', 'item_id']],
+      T('kind', 'نوع المنتج التام (يحدد سعر المتر)', 'select', { optionsFrom: 'finished_types', req: 1 }),
+      T('category_id', 'فئة الأصناف (للمنتج التام)', 'fk', { ref: 'material_categories', help: 'بتتطبّق على صنف المنتج التام في مخزن المنتجات التامة — بتظهر في أرصدة مخزن التام وبتفلتر بيها، وتقدر تفتح كارت الصنف للمنتج التام' }), T('notes', 'ملاحظات', 'textarea')],
+    cols: ['code', 'name', 'project_id', 'unit_id', 'area_m2', 'kind', 'category_id'], used: [['production_log_lines', 'item_id'], ['delivery_note_lines', 'item_id'], ['stock_issues', 'item_id'], ['stock_issue_lines', 'item_id'], ['cost_lines', 'item_id'], ['labor_sheet_lines', 'item_id']],
   },
   deduction_types: {
     title: 'الخصومات والإضافات (للمستخلص)', table: 'deduction_types', seq: 'deduction_type',
@@ -112,6 +113,8 @@ export const MASTERS = {
 const allowed = (M) => ['code', 'active', ...M.fields.filter((f) => f.t !== 'multifk').map((f) => f.k)];
 
 /** حقول الربط متعدد القيم (many-to-many) */
+/** فئة بند المشروع بتتطبّق على صنف المنتج التام المقابل له (لو موجود) عشان يظهر بفئته في أرصدة مخزن التام وكارت الصنف */
+const syncFgCategory = async (name, id) => { if (name === 'project_items') await run('UPDATE materials SET category_id=(SELECT category_id FROM project_items WHERE id=?) WHERE fg_item_id=?', id, id); };
 const LINKS = { warehouses: { table: 'warehouse_categories', col: 'warehouse_id', other: 'category_id', field: 'category_ids', ref: 'material_categories' } };
 async function saveLinks(name, id, body) {
   const L = LINKS[name]; if (!L || body[L.field] === undefined) return;
@@ -297,7 +300,7 @@ export async function masterRouter() {
     const o = clean(M, req.body, true); await extraChecks(req.params.name, o, null);
     const code = (req.body.code || '').trim() || await nextNo(M.seq);
     if (await get(`SELECT 1 FROM ${M.table} WHERE code=?`, code)) throw new AppError(`الكود ${code} مستخدم من قبل`);
-    const id = await tx(async () => { const nid = await insertRow(M.table, { ...o, code }, allowed(M)); await saveLinks(req.params.name, nid, req.body); return nid; });
+    const id = await tx(async () => { const nid = await insertRow(M.table, { ...o, code }, allowed(M)); await saveLinks(req.params.name, nid, req.body); await syncFgCategory(req.params.name, nid); return nid; });
     await audit(req.user, 'create', M.table, id, { code });
     res.json((await withLinks(req.params.name, [await get(`SELECT * FROM ${M.table} WHERE id=?`, id)]))[0]);
   });
@@ -313,7 +316,7 @@ export async function masterRouter() {
       if (await get(`SELECT 1 FROM ${M.table} WHERE code=? AND id<>?`, code, id)) throw new AppError(`الكود ${code} مستخدم من قبل`);
       o.code = code;
     }
-    await tx(async () => { await updateRow(M.table, id, o, allowed(M)); await saveLinks(req.params.name, id, req.body); });
+    await tx(async () => { await updateRow(M.table, id, o, allowed(M)); await saveLinks(req.params.name, id, req.body); await syncFgCategory(req.params.name, id); });
     await audit(req.user, 'edit', M.table, id);
     res.json((await withLinks(req.params.name, [await get(`SELECT * FROM ${M.table} WHERE id=?`, id)]))[0]);
   });

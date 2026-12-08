@@ -32,7 +32,7 @@ export async function fgMaterial(itemId) {
   if (!it) throw new AppError('البند غير موجود');
   if (it.fg_material_id) return it.fg_material_id;
   const unit = it.unit_id || await val('SELECT id FROM units ORDER BY id LIMIT 1');
-  const id = await insertRow('materials', { code: `FG-${it.code}`, name: `${it.name} (تام)`, unit_id: unit, fg_item_id: it.id }, ['code', 'name', 'unit_id', 'fg_item_id']);
+  const id = await insertRow('materials', { code: `FG-${it.code}`, name: `${it.name} (تام)`, unit_id: unit, fg_item_id: it.id, category_id: it.category_id || null }, ['code', 'name', 'unit_id', 'fg_item_id', 'category_id']);
   await run('UPDATE project_items SET fg_material_id=? WHERE id=?', id, itemId);
   return id;
 }

@@ -32,6 +32,15 @@ for (const j of await P3.notePending(dn.id)) await run("INSERT INTO delivery_not
 const avail = await P3.certifiableLines(prj, {});
 await throws(() => saveDoc('client_certificate', { date: '2026-11-30', project_id: prj, period_from: '2026-11-01', period_to: '2026-11-30', lines: [{ delivery_line_id: avail[0].delivery_line_id }] }, null, admin), /لم تُعتمد/, 'المستخلص ممنوع والشهر مش معتمد');
 
+// فئة الأصناف على بند المشروع بتتطبّق على صنف المنتج التام
+const cat = await insertRow('material_categories', { code: 'CAT-FG', name: 'منتجات تامة' }, ['code', 'name']);
+await run('UPDATE project_items SET category_id=? WHERE id=?', cat, item);
+await run('UPDATE materials SET category_id=(SELECT category_id FROM project_items WHERE id=?) WHERE fg_item_id=?', item, item);
+ok(Number(await val('SELECT category_id FROM materials WHERE fg_item_id=?', item)) === cat, 'فئة البند اتطبّقت على صنف التام');
+const item2 = await insertRow('project_items', { code: 'PI-FG2', name: 'بند تاني', project_id: prj, unit_id: unit, area_m2: 1, category_id: cat }, ['code', 'name', 'project_id', 'unit_id', 'area_m2', 'category_id']);
+const fm2 = await P3.fgMaterial(item2);
+ok(Number(await val('SELECT category_id FROM materials WHERE id=?', fm2)) === cat, 'صنف التام الجديد بياخد فئة البند وقت إنشائه');
+
 const rep = await P3.quantitiesReport('2026-11', prj);
 ok(rep[0].contract_qty === null && rep[0].stock === 3 && rep[0].remaining === -15, 'التقرير: المطلوب فاضي، الرصيد 3، المتبقي = −المنتج');
 
