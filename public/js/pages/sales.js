@@ -35,7 +35,7 @@ const quickAddItem = (ctx) => {
     ctx.setLines(next); toast(`تمت إضافة البند «${created.name}»`);
   } }] });
 };
-export const productionLogPage = docScreen({ perm: 'production.log', type: 'production_log', title: 'سجل الإنتاج التام', noun: 'سجل إنتاج', newLabel: 'تسجيل إنتاج جديد', nextNoKey: 'production_log',
+export const productionLogPage = docScreen({ perm: 'production.log', lockable: true, type: 'production_log', title: 'سجل الإنتاج التام', noun: 'سجل إنتاج', newLabel: 'تسجيل إنتاج جديد', nextNoKey: 'production_log',
   note: 'سجّل هنا كميات المنتج التام اللي خلصت في اليوم. القيمة مش بتتحدد هنا — بتتحدد في آخر الشهر من «تكاليف مشروعات» (سعر المتر + قوالب + مباشر + غير مباشر) وبعدها بيدخل مخزن المنتجات التامة. السجل اللي حالته «مسودة» (مثلاً مستورد من شيت متابعة) لسه مش داخل في حسابات الإنتاج لحد ما يُعتمد.',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }],
   statuses: [['draft', 'مسودة']],

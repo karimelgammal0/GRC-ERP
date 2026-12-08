@@ -33,6 +33,18 @@ let twice = false;
 try { await approveProductionLog(doc.id, admin); } catch (e) { twice = /مش مسودة/.test(e.message); }
 ok(twice, 'مينفعش تعتمد سجل اتعتمد بالفعل');
 
+// السجل المعتمد مقفول للتعديل؛ إعادة الفتح بصلاحية بتسمح بتعديل واحد وبعدها بيتقفل تاني
+const { saveDoc } = await import('../server/lib/docs.js');
+ok(ALL_KEYS.includes('production.log.reopen'), 'صلاحية إعادة فتح سجل الإنتاج متسجلة في الكتالوج');
+let lockedErr = false;
+try { await saveDoc('production_log', { date: '2026-11-15', project_id: prj, lines: [{ item_id: item, qty: 99 }] }, doc.id, admin); } catch (e) { lockedErr = /مقفول/.test(e.message); }
+ok(lockedErr, 'تعديل سجل إنتاج معتمد مرفوض (مقفول)');
+ok(Number(await val('SELECT qty FROM production_log_lines WHERE log_id=?', doc.id)) === 10, 'الكمية ما اتغيرتش بعد محاولة التعديل');
+await run('UPDATE production_logs SET reopened=1 WHERE id=?', doc.id);
+await saveDoc('production_log', { date: '2026-11-15', project_id: prj, lines: [{ item_id: item, qty: 12 }] }, doc.id, admin);
+ok(Number(await val('SELECT qty FROM production_log_lines WHERE log_id=?', doc.id)) === 12, 'بعد إعادة الفتح التعديل اتطبّق');
+ok(Number(await val('SELECT reopened FROM production_logs WHERE id=?', doc.id)) === 0, 'السجل اتقفل تاني بعد حفظ التعديل');
+
 // الموقع: بيبقى إجباري ولازم يتبع المشروع لو المشروع له مواقع متكودة
 const site = await insertRow('sites', { code: 'S-PL1', name: 'موقع اختبار', project_id: prj }, ['code', 'name', 'project_id']);
 const prj2 = await insertRow('projects', { code: 'P-DRAFT2', name: 'مشروع تاني' }, ['code', 'name']);
