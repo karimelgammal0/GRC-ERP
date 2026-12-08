@@ -73,6 +73,13 @@ const dnSigned = (doc) => ({ [doc.start_job || dnChain()[0]]: doc.created_by_nam
 export const deliveriesPage = docScreen({ perm: 'sales.deliveries', type: 'delivery_note', title: 'إذونات التسليم للعملاء', noun: 'إذن تسليم', newLabel: 'إذن تسليم جديد', nextNoKey: 'delivery_note',
   note: 'إذن التسليم بيخرّج المنتج من مخزن المنتجات التامة وبيسجّل الكمية اللي استلمها العميل بس. السعر والقيمة بيتحسبوا في «مستخلصات العملاء». تقدر تعمل أكتر من إذن لنفس المشروع في اليوم.',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }, { k: 'client_id', l: 'العميل', t: 'fk', ref: 'clients', combo: true }],
+  // ملخص المسودة في تاب «مسودات»: رقم الإذن اليدوي — المشروع — التاريخ — عدد البنود — حالة رصيد التام (بيتحدّث مع كل تعديل)
+  draftSummary: (ctx, n) => {
+    const hd = ctx.header; const need = {}; ctx.lines.filter((l) => l.item_id && Number(l.qty) > 0).forEach((l) => { need[l.item_id] = (need[l.item_id] || 0) + Number(l.qty); });
+    const short = ctx.st.av ? Object.entries(need).filter(([id, q]) => q > Number(ctx.st.av[id]?.qty || 0) + 1e-9).length : null;
+    return [hd.manual_no ? `إذن ${hd.manual_no}` : '', hd.project_id ? nameOf('projects', hd.project_id) : '', hd.date, n ? `${n} بند` : '',
+      short === null || !n ? '' : short ? `⚠ رصيد التام ناقص (${short} بند)` : '✔ الرصيد كافي', hd.notes || ''].filter(Boolean).join(' — ');
+  },
   print: (doc) => printSheet({ title: 'إذن تسليم', no: doc.no, date: doc.date, meta: [['العميل', doc.client_name], ['المشروع', doc.project_name], ...(doc.site_id ? [['الموقع', nameOf('sites', doc.site_id)]] : []), ...(doc.manual_no ? [['رقم الإذن اليدوي', doc.manual_no]] : []), ...(doc.vehicle_no ? [['رقم السيارة', doc.vehicle_no]] : []), ...(doc.driver_name ? [['السائق', doc.driver_name]] : [])],
     cols: doc.lines.some((l) => l.notes) ? ['البند', 'الوحدة', 'الكمية', 'ملاحظات'] : ['البند', 'الوحدة', 'الكمية'],
     rows: doc.lines.map((l) => [nameOf('project_items', l.item_id), unitOfItem(l.item_id), fq(l.qty), ...(doc.lines.some((x) => x.notes) ? [l.notes || ''] : [])]),

@@ -140,7 +140,7 @@ export function docScreen(cfg) {
       const putDraft = async () => {
         if (!draftOn || draftDone || !draftDirty()) return;
         const n = (st.lines || []).filter(lineHas).length;
-        const summary = [n ? `${n} بند` : '', st.header.notes || ''].filter(Boolean).join(' — ');
+        const summary = cfg.draftSummary ? cfg.draftSummary(ctx, n) : [n ? `${n} بند` : '', st.header.notes || ''].filter(Boolean).join(' — ');
         try { const r = await POST('/doc/drafts', { id: draftId, scope, summary, payload: { ...st.header, lines: st.lines } }); draftId = r.id; } catch { /* المسودة best-effort */ }
       };
       const scheduleDraft = () => { if (!draftOn || baseHdr === null || draftDone) return; clearTimeout(tmr); tmr = setTimeout(() => { tmr = null; putDraft(); }, 1200); };
