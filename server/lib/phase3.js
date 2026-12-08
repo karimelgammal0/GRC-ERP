@@ -47,6 +47,8 @@ async function runLock(month, projectId, what) {
 }
 DOCS.production_log = {
   table: 'production_logs', lines: 'production_log_lines', fk: 'log_id', seq: 'production_log',
+  locked: (cur) => cur.status === 'posted' && !cur.reopened,   // المعتمد مقفول؛ المسودة لسه قابلة للتعديل
+  relock: async (id) => { await run('UPDATE production_logs SET reopened=0 WHERE id=?', id); },
   cols: ['date', 'project_id', 'site_id', 'notes'], lineCols: ['item_id', 'qty', 'area_m2', 'notes'], blank: (l) => !l.item_id,
   async validate(p, lines) {
     if (!p.project_id || !await get('SELECT 1 FROM projects WHERE id=?', p.project_id)) throw new AppError('اختر المشروع');
