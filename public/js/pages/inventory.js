@@ -2,7 +2,7 @@ import { h, GET, POST, L, META, can, loadLookups, modal, formGrid, fmt, fq, toda
 import { docScreen, dateF, notesF, total, qtyCol, matChange } from '../docs-ui.js';
 
 export const KINDS = [['production', 'صرف إنتاج (مشروع + بند + مرحلة)'], ['site', 'تحويل لموقع'], ['overhead', 'تشغيل غير مباشر (بدون مشروع)']];
-export const DOC_LABEL = { receipt: 'إذن استلام', invoice: 'فاتورة شراء', preturn: 'مرتجع مشتريات', issue: 'صرف', adjustment: 'جرد وتسوية', opening: 'رصيد افتتاحي', fgrun: 'إنتاج تام (تحميل التكلفة)', delivery: 'تسليم لعميل' };
+export const DOC_LABEL = { receipt: 'إذن استلام', invoice: 'فاتورة شراء', preturn: 'مرتجع مشتريات', issue: 'صرف', adjustment: 'جرد وتسوية', opening: 'رصيد افتتاحي', fgrun: 'إنتاج تام (تحميل التكلفة)', prodlog: 'إنتاج تام (دخول كمية)', delivery: 'تسليم لعميل' };
 const unitOf = (mid) => nameOf('units', byId('materials', mid)?.unit_id);
 const mapStock = async (ctx) => {
   const wh = ctx.header.warehouse_id; if (!wh) { ctx.stock = {}; return; }
