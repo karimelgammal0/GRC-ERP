@@ -588,6 +588,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ucp_month_proj_kind ON unit_cost_periods(mo
 -- ============================================================
 ALTER TABLE project_items ADD COLUMN IF NOT EXISTS area_m2 NUMERIC;                      -- المتر المسطح للقطعة الواحدة
 ALTER TABLE project_items ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'GRC';     -- GRC | GRP (تحدد سعر المتر المستخدم)
+ALTER TABLE project_items ADD COLUMN IF NOT EXISTS category_id INTEGER;                  -- فئة الأصناف (بتتطبّق على صنف المنتج التام في مخزن التام)
 ALTER TABLE project_items ADD COLUMN IF NOT EXISTS fg_material_id INTEGER;               -- صنف المنتج التام المقابل في دفتر المخزون
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS fg_item_id INTEGER;                       -- لو الصنف ده «منتج تام» لبند مشروع (مش بيظهر في كود الأصناف)
 
