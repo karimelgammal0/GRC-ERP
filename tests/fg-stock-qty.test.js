@@ -1,0 +1,38 @@
+// اعتماد سجل الإنتاج بيدخّل الكمية مخزن التام بقيمة صفر (عشان التسليم)، والمستخلص ممنوع لحد ما الشهر يتعتمد
+process.env.DATABASE_URL = ''; process.env.PGLITE_MEMORY = '1'; process.env.NO_LISTEN = '1';
+const { initSchema, insertRow, get, run, val } = await import('../server/db.js');
+await initSchema();
+const { seedAll } = await import('../server/lib/seed.js');
+await seedAll();
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
+const throws = async (f, re, m) => { try { await f(); ok(false, m + ' (مرمتش خطأ)'); } catch (e) { ok(re.test(e.message), m + ' — ' + e.message); } };
+const admin = await get(`SELECT * FROM users WHERE role='admin' LIMIT 1`);
+const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
+const P3 = await import('../server/lib/phase3.js');
+const cli = await insertRow('clients', { code: 'C-FG', name: 'عميل اختبار' }, ['code', 'name']);
+const prj = await insertRow('projects', { code: 'P-FG', name: 'مشروع اختبار', client_id: cli }, ['code', 'name', 'client_id']);
+const unit = await val('SELECT id FROM units ORDER BY id LIMIT 1');
+const item = await insertRow('project_items', { code: 'PI-FG', name: 'بند اختبار', project_id: prj, unit_id: unit, area_m2: 2 }, ['code', 'name', 'project_id', 'unit_id', 'area_m2']);
+const stockQty = async () => { const m = await val('SELECT fg_material_id FROM project_items WHERE id=?', item); return m ? Number((await get('SELECT qty FROM material_stock WHERE material_id=?', m))?.qty || 0) : 0; };
+
+const draft = await P3.saveDraftProductionLog({ date: '2026-11-10', project_id: prj, lines: [{ item_id: item, qty: 10 }] }, admin);
+ok(await stockQty() === 0, 'المسودة مش بتدخل المخزن');
+await P3.approveProductionLog(draft.id, admin);
+ok(await stockQty() === 10, 'اعتماد السجل أدخل الكمية المخزن');
+const mv = await get(`SELECT value FROM stock_moves WHERE doc_type='prodlog' AND doc_id=?`, draft.id);
+ok(Number(mv.value) === 0, 'الكمية دخلت بقيمة صفر (القيمة بعد اعتماد الشهر)');
+
+const posted = await saveDoc('production_log', { date: '2026-11-11', project_id: prj, lines: [{ item_id: item, qty: 5 }] }, null, admin);
+ok(await stockQty() === 15, 'سجل معتمد مباشرة دخل المخزن');
+const dn = await saveDoc('delivery_note', { date: '2026-11-12', project_id: prj, lines: [{ item_id: item, qty: 12 }] }, null, admin);
+ok(await stockQty() === 3, 'التسليم اشتغل على الكمية قبل اعتماد التكلفة');
+await throws(() => voidDoc('production_log', posted.id, admin), /./, 'مينفعش تلغي إنتاج اتسلّم من كميته');
+for (const j of await P3.notePending(dn.id)) await run("INSERT INTO delivery_note_approvals(note_id, job_name, user_id, user_name, at) VALUES(?,?,1,'x','t')", dn.id, j);
+const avail = await P3.certifiableLines(prj, {});
+await throws(() => saveDoc('client_certificate', { date: '2026-11-30', project_id: prj, period_from: '2026-11-01', period_to: '2026-11-30', lines: [{ delivery_line_id: avail[0].delivery_line_id }] }, null, admin), /لم تُعتمد/, 'المستخلص ممنوع والشهر مش معتمد');
+
+const rep = await P3.quantitiesReport('2026-11', prj);
+ok(rep[0].contract_qty === null && rep[0].stock === 3 && rep[0].remaining === -15, 'التقرير: المطلوب فاضي، الرصيد 3، المتبقي = −المنتج');
+
+console.log(`fg-stock-qty: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

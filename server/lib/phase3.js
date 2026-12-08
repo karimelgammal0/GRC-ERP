@@ -67,13 +67,26 @@ DOCS.production_log = {
       l.area_m2 = num(it.area_m2);   // بنثبّت متر القطعة وقت التسجيل
     }
   },
-  async unpost(cur) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); },
+  async post(doc) { await postProdMoves(doc); },
+  async unpost(cur) { await runLock(monthOf(cur.date), cur.project_id, 'تعديل أو إلغاء سجل إنتاج'); await removeMoves('prodlog', cur.id); },
   async enrich(h) { h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.site_name = h.site_id ? await val('SELECT name FROM sites WHERE id=?', h.site_id) : null; h.draft = h.status === 'draft'; },
 };
+/** السجل المعتمد بيدخل الكمية مخزن المنتجات التامة فوراً بقيمة صفر (تتحدد القيمة عند اعتماد تكلفة الشهر) عشان التسليم للعميل يشتغل */
+async function postProdMoves(doc) {
+  if (doc.status !== 'posted') return;
+  const wh = await fgWarehouse(); const pairs = []; const pname = await val('SELECT name FROM projects WHERE id=?', doc.project_id);
+  for (const l of doc.lines) {
+    const mat = await fgMaterial(l.item_id);
+    await addMove({ date: doc.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: num(l.qty), value: 0, doc_type: 'prodlog', doc_id: doc.id, line_id: l.id, party: `إنتاج تام ${doc.no}`, notes: pname });
+    pairs.push([wh, mat]);
+  }
+  await settle(pairs);
+}
 /** تسجيل إنتاج كـ«مسودة» (مش داخل في الحسابات لحد ما يُعتمد): بيتعمل بنفس مسار saveDoc العادي وبعدين بيتحوّل status لـ draft */
 export async function saveDraftProductionLog(p, user) {
   const doc = await saveDoc('production_log', p, null, user);
   await run(`UPDATE production_logs SET status='draft' WHERE id=?`, doc.id);
+  await removeMoves('prodlog', doc.id);   // المسودة مش بتدخل المخزن لحد الاعتماد
   return await getDoc('production_log', doc.id);
 }
 /** اعتماد سجل إنتاج مسودة: بيحوّله لـ posted فيدخل حسابات الإنتاج (كميات الشهر، تشغيل التكلفة...) */
@@ -85,6 +98,7 @@ export async function approveProductionLog(id, user) {
     await runLock(monthOf(cur.date), cur.project_id, 'اعتماد سجل إنتاج فيه');
     await assertCostMonthOpen(cur.date, 'اعتماد سجل إنتاج');
     await run(`UPDATE production_logs SET status='posted' WHERE id=?`, id);
+    await postProdMoves(await getDoc('production_log', id));
     await audit(user, 'approve', 'production_log', id, { no: cur.no });
     return await getDoc('production_log', id);
   });
@@ -190,7 +204,10 @@ async function _approveRun(month, projectId, user) {
     const totQty = logs.reduce((t, l) => t + num(l.qty), 0); let left = it.value;
     for (const [i, l] of logs.entries()) {
       const v = i === logs.length - 1 ? left : r2(it.value * num(l.qty) / totQty); left = r2(left - v);
-      await addMove({ date: l.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: num(l.qty), value: v, doc_type: 'fgrun', doc_id: runId, line_id: l.id,
+      // الكمية دخلت المخزن بقيمة صفر وقت اعتماد سجل الإنتاج — هنا بنديها قيمتها؛ لو سجل قديم من غير حركة بنضيف حركة تحميل زي الأول
+      const pm = await get(`SELECT id FROM stock_moves WHERE doc_type='prodlog' AND line_id=?`, l.id);
+      if (pm) await run('UPDATE stock_moves SET value=? WHERE id=?', v, pm.id);
+      else await addMove({ date: l.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: num(l.qty), value: v, doc_type: 'fgrun', doc_id: runId, line_id: l.id,
         party: `إنتاج تام ${month}`, notes: r.project_name });
     }
     pairs.push([wh, mat]);
@@ -209,7 +226,13 @@ async function _reopenRun(month, projectId) {
   if (!cur || cur.status !== 'approved') throw new AppError('التشغيل غير معتمد');
   if (cur.mold_cert_id) throw new AppError('قوالب الشهر ده داخلة في مستخلص — ألغِ المستخلص أولاً');
   await deleteJournals('fgrun', cur.id);
-  await removeMoves('fgrun', cur.id);     // لو في تسليمات مبنية على الكمية دي هيرفض بسبب الرصيد
+  const dn = await get(`SELECT no FROM delivery_notes WHERE project_id=? AND status='posted' AND date>=? LIMIT 1`, projectId, month + '-01');
+  if (dn) throw new AppError(`في تسليمات للمشروع من هذا الشهر أو بعده (إذن ${dn.no}) — ألغِها أولاً قبل إعادة فتح الشهر`);
+  await removeMoves('fgrun', cur.id);     // الحركات القديمة (قبل دخول الكمية عند اعتماد السجل)
+  const pm = await all(`SELECT m.id, m.warehouse_id w, m.material_id mt FROM stock_moves m WHERE m.doc_type='prodlog' AND m.line_id IN
+    (SELECT l.id FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE d.project_id=? AND substr(d.date,1,7)=?)`, projectId, month);
+  for (const m of pm) await run('UPDATE stock_moves SET value=0 WHERE id=?', m.id);   // الكمية تفضل في المخزن بقيمة صفر لحد ما الشهر يتعتمد تاني
+  await settle(pm.map((m) => [m.w, m.mt]));
   await run('DELETE FROM costing_run_items WHERE run_id=?', cur.id);
   await run(`UPDATE costing_runs SET mold_cost=0, status='draft', snapshot=NULL, approved_by=NULL, approved_at=NULL WHERE id=?`, cur.id);
   return await getRun(month, projectId);
@@ -395,6 +418,10 @@ DOCS.client_certificate = {
       if (!dl || dl.status === 'void') throw new AppError('بند تسليم غير موجود أو إذنه ملغي');
       { const pend = await notePending(dl.note_id); if (pend.length) throw new AppError(`إذن التسليم ${dl.no} لم يكتمل اعتماده — بانتظار: ${pend.join('، ')}`); }
       if (dl.project_id !== Number(p.project_id)) throw new AppError(`بند الإذن ${dl.no} لا يتبع المشروع`);
+      { const dm = String((await get('SELECT date FROM delivery_notes WHERE id=?', dl.note_id)).date).slice(0, 7);
+        const open = await get(`SELECT DISTINCT substr(d.date,1,7) m FROM production_logs d WHERE d.project_id=? AND d.status='posted' AND substr(d.date,1,7)<=?
+          AND NOT EXISTS (SELECT 1 FROM costing_runs r WHERE r.project_id=d.project_id AND r.month=substr(d.date,1,7) AND r.status='approved') ORDER BY 1 LIMIT 1`, p.project_id, dm);
+        if (open) throw new AppError(`لا يمكن إصدار المستخلص: تكلفة إنتاج شهر ${open.m} لم تُعتمد بعد (إذن التسليم ${dl.no}) — اعتمد الشهر من «تكاليف مشروعات» أولاً`); }
       if (seen.has(dl.id)) throw new AppError('بند تسليم مكرر'); seen.add(dl.id);
       const other = await get(`SELECT c.no FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.delivery_line_id=? AND c.status='posted' ${id ? 'AND c.id<>?' : ''} LIMIT 1`, ...[dl.id, ...(id ? [id] : [])]);
       if (other) throw new AppError(`بند من الإذن ${dl.no} داخل بالفعل في المستخلص ${other.no}`);
@@ -439,6 +466,24 @@ export async function certifiableLines(projectId, { from, to, certId } = {}) {
   return out;   // الأذون المكتمل اعتمادها بس
 }
 
+/** تشغيل تلقائي مرة بعد مرة (آمن للتكرار): سجلات الإنتاج المعتمدة القديمة اللي كمياتها لسه ما دخلتش المخزن (شهرها لسه ما اتعتمدش) بتدخل بقيمة صفر */
+export async function backfillProductionStock() {
+  const logs = await all(`SELECT d.id FROM production_logs d WHERE d.status='posted' AND EXISTS (SELECT 1 FROM production_log_lines l WHERE l.log_id=d.id
+    AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.line_id=l.id AND m.doc_type IN ('prodlog','fgrun'))) ORDER BY d.date, d.id`);
+  for (const x of logs) await tx(async () => {
+    const doc = await getDoc('production_log', x.id);
+    const wh = await fgWarehouse(); const pairs = []; const pname = await val('SELECT name FROM projects WHERE id=?', doc.project_id);
+    for (const l of doc.lines) {
+      if (await get(`SELECT 1 FROM stock_moves WHERE line_id=? AND doc_type IN ('prodlog','fgrun')`, l.id)) continue;
+      const mat = await fgMaterial(l.item_id);
+      await addMove({ date: doc.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: num(l.qty), value: 0, doc_type: 'prodlog', doc_id: doc.id, line_id: l.id, party: `إنتاج تام ${doc.no}`, notes: pname });
+      pairs.push([wh, mat]);
+    }
+    await settle(pairs);
+  });
+  return logs.length;
+}
+
 /** كميات الإنتاج التام: المطلوب (تعاقدي) / منتج في الشهر / منتج حتى الآن / مسلّم / مستخلص / رصيد المخزن */
 export async function quantitiesReport(month, projectId = null) {
   if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح (YYYY-MM)');
@@ -454,8 +499,8 @@ export async function quantitiesReport(month, projectId = null) {
     const delivered = await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);
     const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=?`, it.item_id, end);
     const stock = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
-    out.push({ ...it, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
-      remaining: it.contract_qty === null ? null : r4(num(it.contract_qty) - toDate) });
+    out.push({ ...it, contract_qty: null, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
+      remaining: r4(0 - toDate) });   // الكمية التعاقدية هتيجي من تبويب العقود لاحقاً؛ لحد وقتها المتبقي = −المنتج
   }
   return out;
 }

@@ -23,6 +23,7 @@ await initSchema();
 await ensureBaseData();
 if (await isEmpty()) { await seedAll(); console.log('تمت تهيئة قاعدة البيانات بالبيانات الأساسية. المستخدم: admin / admin123'); }
 await loadOpeningStockSeed();
+try { const { backfillProductionStock } = await import('./lib/phase3.js'); const n = await backfillProductionStock(); if (n) console.log(`إدخال كميات الإنتاج التام للمخزن: ${n} سجل`); } catch (e) { console.error('إدخال كميات الإنتاج للمخزن تعذّر:', e.message); }
 // استيراد تسليمات المشروعات الثلاثة (ما قبل 15/11) — مرة واحدة؛ لو فشل جزء بيتعاد في التشغيل الجاي (آمن للتكرار)
 try {
   const { getSetting, setSetting } = await import('./lib/core.js');
