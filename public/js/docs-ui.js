@@ -23,7 +23,7 @@ export function docScreen(cfg) {
       };
       const dv = (v) => (typeof v === 'function' ? v() : v);
       const fb = filterBar(fields, load, { from: dv(cfg.defaultFrom) ?? yearStart(), to: dv(cfg.defaultTo) ?? today() });
-      // تاب Draft: مستندات اتبدأت ولسه متحفظتش (مسودات المستخدم الحالي بس)
+      // تاب Draft: مستندات اتبدأت ولسه متحفظتش (مشتركة بين كل المستخدمين اللي لهم صلاحية على الشاشة)
       const canNew = canNewNow();
       const btnDocs = h('button.btn.sm.primary', { onclick: () => setMode('docs') }, 'المستندات');
       const btnDraft = h('button.btn.sm', { onclick: () => setMode('draft') }, 'مسودات');
@@ -35,6 +35,7 @@ export function docScreen(cfg) {
         tableHost.replaceChildren(table({ name: 'draft-' + cfg.title, rows, onRow: openDraft, empty: 'لا توجد مسودات', cols: [
           { k: 'date', l: 'التاريخ', text: (r) => r.payload.date || '' },
           { k: 'summary', l: 'المحتوى', text: (r) => r.summary || '' },
+          { k: 'user_name', l: 'المستخدم', text: (r) => r.user_name || '' },
           { k: 'updated_at', l: 'آخر تعديل', text: (r) => new Date(r.updated_at).toLocaleString('ar-EG') },
           { k: '_a', l: '', render: (r) => h('span', { style: { display: 'inline-flex', gap: '6px' } },
             h('button.btn.sm.primary', { onclick: (ev) => { ev.stopPropagation(); openDraft(r); } }, 'متابعة'),
