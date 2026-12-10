@@ -691,7 +691,7 @@ ALTER TABLE production_logs ADD COLUMN IF NOT EXISTS site_id INTEGER;           
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS site_id INTEGER;                      -- موقع التسليم (لو المشروع له مواقع متكودة)
 ALTER TABLE labor_sheets ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;   -- كشف اليومية المعتمد بيتقفل؛ reopened=1 معناها اتفتح بصلاحية للتعديل مرة واحدة
 
--- مسودات شاشات الإدخال: مستند لسه متحفظش (بيتحفظ تلقائياً لكل مستخدم) — مش مستند معتمد ومفيهوش أي أثر محاسبي/مخزني
+-- مسودات شاشات الإدخال: مستند لسه متحفظش (بيتحفظ تلقائياً؛ مشترك — كل من له صلاحية على الشاشة يشوفه، وuser_id = اللي بدأه) — مش مستند معتمد ومفيهوش أي أثر محاسبي/مخزني
 CREATE TABLE IF NOT EXISTS doc_drafts (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL,
