@@ -46,10 +46,11 @@ console.log('▶ الصلاحيات');
 const hash = (await get('SELECT pass_hash FROM users WHERE username=?', 'admin')).pass_hash;
 const uid = await insertRow('users', { username: 'plain', name: 'عادي', pass_hash: hash, role: 'user', must_change: 0 }, ['username', 'name', 'pass_hash', 'role', 'must_change']);
 r = await call('POST', '/login', { username: 'plain', password: 'admin123' }); const B = r.cookie;
-for (const [m, p, b] of [['GET', '/doc/production_log'], ['GET', '/doc/delivery_note'], ['GET', '/doc/client_certificate'], ['GET', '/costs/runs?month=2026-06'], ['GET', '/costs/control?from=2026-06&to=2026-06'], ['GET', '/costs/month?month=2026-06'], ['POST', '/costs/month/approve', { month: '2026-06', all_recorded: true }], ['POST', '/costs/month/reopen', { month: '2026-06' }], ['GET', '/costs/control/projects?month=2026-06&kind=GRC'], ['GET', '/p3/availability?project_id=1'], ['GET', '/reports/client-balances'], ['GET', '/reports/profitability'], ['GET', '/reports/quantities?month=2026-06'],
+for (const [m, p, b] of [['GET', '/doc/production_log'], ['GET', '/doc/delivery_note'], ['GET', '/doc/delivery_return'], ['GET', '/p3/returnable?project_id=1'], ['GET', '/doc/client_certificate'], ['GET', '/costs/runs?month=2026-06'], ['GET', '/costs/control?from=2026-06&to=2026-06'], ['GET', '/costs/month?month=2026-06'], ['POST', '/costs/month/approve', { month: '2026-06', all_recorded: true }], ['POST', '/costs/month/reopen', { month: '2026-06' }], ['GET', '/costs/control/projects?month=2026-06&kind=GRC'], ['GET', '/p3/availability?project_id=1'], ['GET', '/reports/client-balances'], ['GET', '/reports/profitability'], ['GET', '/reports/quantities?month=2026-06'],
   ['POST', '/doc/production_log', { date: '2026-06-10', project_id: prj, lines: [{ item_id: item, qty: 1 }] }], ['POST', '/costs/month/approve', { month: '2026-06' }]]) {
   r = await call(m, p, b, B); ok(r.status === 403, `${m} ${p} ممنوع بدون صلاحية (${r.status})`);
 }
+r = await call('GET', '/doc/delivery_return', null, A); ok(r.status === 200 && Array.isArray(r.json), 'قائمة مرتجعات المبيعات'); r = await call('GET', `/p3/returnable?project_id=${prj}`, null, A); ok(r.status === 200 && Array.isArray(r.json), 'بنود قابلة للإرجاع');
 console.log('▶ نوع المنتج التام');
 r = await call('GET', '/m/finished_types', null, A); ok(r.status === 200 || r.status === 404, 'مسار الأنواع');
 r = await call('GET', '/lookups', null, A); ok(Array.isArray(r.json.finished_types) && r.json.finished_types.map((x) => x.name).sort().join() === 'GRC,GRG,GRP', 'GRC وGRP وGRG متكوّدين تلقائياً');

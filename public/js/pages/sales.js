@@ -107,6 +107,37 @@ export const deliveriesPage = docScreen({ perm: 'sales.deliveries', type: 'deliv
   },
 });
 
+// ---------------- مرتجعات المبيعات (مرتجع من بنود إذن تسليم) ----------------
+const loadReturnable = async (ctx) => {
+  if (!ctx.header.project_id) throw new Error('اختر المشروع أولاً');
+  const rows = await GET('/p3/returnable', { project_id: ctx.header.project_id, return_id: ctx.doc?.id || '' });
+  if (!rows.length) { ctx.toast('مفيش بنود تسليم متاحة للإرجاع على المشروع ده'); return; }
+  const keep = new Map(ctx.lines.filter((l) => l.delivery_line_id && Number(l.qty) > 0).map((l) => [Number(l.delivery_line_id), l.qty]));   // الكميات المكتوبة قبل كده تفضل
+  ctx.setLines(rows.map((r) => ({ ...r, qty: keep.get(Number(r.delivery_line_id)) ?? '' }))); ctx.refresh?.();
+};
+export const deliveryReturnsPage = docScreen({ perm: 'sales.delivery-returns', type: 'delivery_return', title: 'مرتجعات المبيعات', noun: 'مرتجع مبيعات', newLabel: 'مرتجع مبيعات جديد', nextNoKey: 'delivery_return',
+  note: 'المرتجع بيرجّع كمية من إذن تسليم لمخزن المنتجات التامة بنفس تكلفتها الأصلية، وبيخصم قيمتها من حساب العميل والإيراد. حمّل بنود التسليم واكتب الكمية المرتجعة للبنود المطلوبة بس — والمرتجع بيتخصم تلقائياً من أول مستخلص جديد للمشروع.',
+  filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }, { k: 'client_id', l: 'العميل', t: 'fk', ref: 'clients', combo: true }],
+  print: (doc) => printSheet({ title: 'مرتجع مبيعات', no: doc.no, date: doc.date, meta: [['العميل', doc.client_name], ['المشروع', doc.project_name], ...(doc.site_id ? [['الموقع', nameOf('sites', doc.site_id)]] : []), ...(doc.manual_no ? [['رقم المستند اليدوي', doc.manual_no]] : [])],
+    cols: ['إذن التسليم الأصلي', 'البند', 'الوحدة', 'الكمية المرتجعة', 'ملاحظات'], rows: doc.lines.map((l) => [l.note_no, l.item_name, l.unit_name || '', fq(l.qty), l.notes || '']),
+    totals: [['إجمالي القطع المرتجعة', fq(total(doc.lines, (l) => l.qty))]], notes: doc.notes, module: 'sales', by: doc.created_by_name, sign: [] }),
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'manual_no', l: 'المستند اليدوي' }, { k: 'date', l: 'التاريخ' }, { k: 'client_name', l: 'العميل' }, { k: 'project_name', l: 'المشروع' }, { k: 'site_name', l: 'الموقع' },
+    { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
+  editor: {
+    cols: 3, rebuildOn: ['project_id'],
+    header: (ctx) => [dateF, prjF, sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) },
+      { k: 'manual_no', l: 'رقم المستند اليدوي', t: 'text' }, { ...notesF }].filter(Boolean),
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { ctx.header.client_id = byId('projects', v)?.client_id || null; ctx.header.site_id = null; ctx.setLines([{}]); } },
+    tools: [{ label: '⬇ تحميل بنود التسليم', run: loadReturnable }],
+    lines: { blank: () => ({}), cols: [
+      { l: 'إذن التسليم', calc: (l) => l.note_no || '', w: '110px' }, { l: 'التاريخ', calc: (l) => l.note_date || '', w: '110px' }, { l: 'البند', calc: (l) => l.item_name || '' },
+      { l: 'الوحدة', calc: (l) => l.unit_name || '', w: '80px' }, { l: 'المسلّم', calc: (l) => (l.delivered_qty ? fq(l.delivered_qty) : ''), w: '90px' },
+      { l: 'مرتجع سابق', calc: (l) => (l.returned_other ? fq(l.returned_other) : ''), w: '90px' }, { l: 'المتاح للإرجاع', calc: (l) => (l.avail !== undefined && l.avail !== null ? fq(l.avail) : ''), w: '100px' },
+      { k: 'qty', l: 'كمية المرتجع', t: 'number', w: '120px' }, { k: 'notes', l: 'ملاحظات', t: 'text', w: '20%' }] },
+    totals: (ctx) => [['إجمالي القطع المرتجعة', fq(total(ctx.lines, (l) => l.qty)), 'big']],
+  },
+});
+
 // ---------------- مستخلص العميل ----------------
 const adjAmount = (a, gross) => (a.method === 'percent' ? gross * Number(a.rate || 0) / 100 : Number(a.rate || 0));
 const certNums = (ctx) => {

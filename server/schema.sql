@@ -681,6 +681,32 @@ CREATE TABLE IF NOT EXISTS client_certificate_adjustments (
 );
 CREATE INDEX IF NOT EXISTS ix_ccl_dl ON client_certificate_lines(delivery_line_id);
 
+-- مرتجعات المبيعات: مرتجع من إذن تسليم (بيرجّع الكمية لمخزن التام بنفس تكلفة الإذن ويعكس الإيراد والتكلفة)
+CREATE TABLE IF NOT EXISTS delivery_returns (
+  id SERIAL PRIMARY KEY,
+  no TEXT NOT NULL UNIQUE, date TEXT NOT NULL,
+  project_id INTEGER NOT NULL REFERENCES projects(id), client_id INTEGER REFERENCES clients(id), site_id INTEGER,
+  manual_no TEXT,
+  total_cost NUMERIC NOT NULL DEFAULT 0, total NUMERIC NOT NULL DEFAULT 0,
+  notes TEXT, status TEXT NOT NULL DEFAULT 'posted',
+  created_by INTEGER, created_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
+);
+CREATE TABLE IF NOT EXISTS delivery_return_lines (
+  id SERIAL PRIMARY KEY,
+  return_id INTEGER NOT NULL REFERENCES delivery_returns(id) ON DELETE CASCADE,
+  delivery_line_id INTEGER NOT NULL REFERENCES delivery_note_lines(id),
+  item_id INTEGER NOT NULL REFERENCES project_items(id),
+  qty NUMERIC NOT NULL DEFAULT 0,
+  unit_cost NUMERIC NOT NULL DEFAULT 0, cost NUMERIC NOT NULL DEFAULT 0,
+  unit_price NUMERIC NOT NULL DEFAULT 0, amount NUMERIC NOT NULL DEFAULT 0,
+  notes TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_drl_dl ON delivery_return_lines(delivery_line_id);
+-- المستخلص بينزّل المرتجعات كسطور بالسالب (الكمية والقيمة) عشان نسبة الخصومات تتحسب على الصافي
+ALTER TABLE client_certificate_lines ALTER COLUMN delivery_line_id DROP NOT NULL;
+ALTER TABLE client_certificate_lines ADD COLUMN IF NOT EXISTS return_line_id INTEGER;
+CREATE INDEX IF NOT EXISTS ix_ccl_rl ON client_certificate_lines(return_line_id);
+
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS start_job TEXT;                 -- وظيفة منشئ الإذن (السلسلة بتكمل من اللي بعدها)
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS legacy_ok INTEGER NOT NULL DEFAULT 0;   -- إذن تاريخي/قديم: معتبر معتمد
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS manual_no TEXT;   -- رقم إذن التسليم اليدوي (الدفتر الورقي)

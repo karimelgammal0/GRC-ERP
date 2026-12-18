@@ -349,6 +349,9 @@ DOCS.delivery_note = {
     const used = await get(`SELECT c.no FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id
       WHERE dl.note_id=? AND c.status='posted' LIMIT 1`, cur.id);
     if (used) throw new AppError(`الإذن داخل في المستخلص ${used.no} — ألغِ المستخلص أولاً`);
+    const ret = await get(`SELECT r.no FROM delivery_return_lines rl JOIN delivery_returns r ON r.id=rl.return_id JOIN delivery_note_lines dl ON dl.id=rl.delivery_line_id
+      WHERE dl.note_id=? AND r.status='posted' LIMIT 1`, cur.id);
+    if (ret) throw new AppError(`الإذن عليه مرتجع مبيعات ${ret.no} — ألغِ المرتجع أولاً`);
     await run('DELETE FROM delivery_note_approvals WHERE note_id=?', cur.id);   // أي تعديل/إلغاء بيسحب الاعتمادات
     await deleteJournals('delivery', cur.id);
     await removeMoves('delivery', cur.id);
@@ -366,6 +369,83 @@ export async function fgAvailability(projectId, date = null) {
   }
   return out;
 }
+
+// ============================================================
+//  مرتجعات المبيعات: مرتجع من بنود إذن تسليم
+//   • الكمية بترجع لمخزن التام بنفس تكلفة الإذن، والإيراد والتكلفة بيتعكسوا:
+//     Dr 4100 إيراد / Cr العملاء  +  Dr 1222 المنتجات التامة / Cr تكلفة المبيعات
+//   • المستخلص بينزّل المرتجع كسطر بالسالب (انظر certifiableLines) عشان خصومات المستخلص تتحسب على الصافي
+// ============================================================
+/** إجمالي المرتجع المعتمد لبند تسليم (مع استبعاد مرتجع معيّن وقت تعديله) */
+const returnedQty = async (deliveryLineId, exceptReturnId = 0) =>
+  num(await val(`SELECT COALESCE(SUM(rl.qty),0) FROM delivery_return_lines rl JOIN delivery_returns r ON r.id=rl.return_id WHERE rl.delivery_line_id=? AND r.status='posted' ${exceptReturnId ? 'AND r.id<>?' : ''}`, ...[deliveryLineId, ...(exceptReturnId ? [exceptReturnId] : [])]));
+/** بنود التسليم اللي لسه فيها كمية تتّرجع (لشاشة المرتجع) */
+export async function returnableLines(projectId, returnId = 0) {
+  const rows = await all(`SELECT dl.id delivery_line_id, dl.item_id, i.name item_name, u.name unit_name, n.no note_no, n.date note_date, dl.qty delivered_qty, dl.unit_price
+    FROM delivery_note_lines dl JOIN delivery_notes n ON n.id=dl.note_id JOIN project_items i ON i.id=dl.item_id LEFT JOIN units u ON u.id=i.unit_id
+    WHERE n.project_id=? AND n.status='posted' ORDER BY n.date DESC, dl.id`, projectId);
+  const out = [];
+  for (const r of rows) { const ret = await returnedQty(r.delivery_line_id, returnId); const avail = r4(num(r.delivered_qty) - ret); if (avail > 0) out.push({ ...r, returned_other: r4(ret), avail }); }
+  return out;
+}
+DOCS.delivery_return = {
+  table: 'delivery_returns', lines: 'delivery_return_lines', fk: 'return_id', seq: 'delivery_return',
+  cols: ['date', 'project_id', 'client_id', 'site_id', 'manual_no', 'notes'], lineCols: ['delivery_line_id', 'item_id', 'qty', 'notes'], blank: (l) => !l.delivery_line_id || !(num(l.qty) > 0),
+  async validate(p, lines, id) {
+    const prj = await get('SELECT * FROM projects WHERE id=?', p.project_id);
+    if (!prj) throw new AppError('اختر المشروع');
+    if (!prj.client_id) throw new AppError('المشروع ده مش مربوط بعميل — حدد العميل في الإعدادات ← المشروعات');
+    p.client_id = prj.client_id;
+    if (p.site_id) { if (!await get('SELECT 1 FROM sites WHERE id=? AND project_id=?', p.site_id, prj.id)) throw new AppError('الموقع المختار لا يتبع المشروع'); } else p.site_id = null;
+    const seen = new Set();
+    for (const l of lines) {
+      const dl = await get(`SELECT dl.*, n.project_id, n.status, n.no, n.date FROM delivery_note_lines dl JOIN delivery_notes n ON n.id=dl.note_id WHERE dl.id=?`, l.delivery_line_id);
+      if (!dl || dl.status !== 'posted') throw new AppError('بند تسليم غير موجود أو إذنه ملغي');
+      if (dl.project_id !== Number(p.project_id)) throw new AppError(`بند الإذن ${dl.no} لا يتبع المشروع المختار`);
+      if (String(p.date) < String(dl.date)) throw new AppError(`تاريخ المرتجع قبل تاريخ إذن التسليم ${dl.no} (${dl.date})`);
+      if (seen.has(dl.id)) throw new AppError(`بند مكرر من الإذن ${dl.no}`); seen.add(dl.id);
+      const name = await val('SELECT name FROM project_items WHERE id=?', dl.item_id);
+      if (!(num(l.qty) > 0)) throw new AppError(`كمية مرتجع «${name}» لازم تكون أكبر من صفر`);
+      const avail = r4(num(dl.qty) - await returnedQty(dl.id, id || 0));
+      if (num(l.qty) > avail + 1e-9) throw new AppError(`كمية مرتجع «${name}» من الإذن ${dl.no} أكبر من المتاح للإرجاع (${avail})`);
+      l.item_id = dl.item_id;
+    }
+  },
+  async post(doc) {
+    const wh = await fgWarehouse(); const pairs = []; const jl = [];
+    const [ar, rev, cogs, fg] = [await acc('acc_ar'), await acc('acc_revenue'), await acc('acc_cogs'), await acc('acc_fg')];
+    const client = await val('SELECT name FROM clients WHERE id=?', doc.client_id);
+    let tc = 0, tt = 0;
+    for (const l of doc.lines) {
+      const dl = await get('SELECT * FROM delivery_note_lines WHERE id=?', l.delivery_line_id);
+      const frac = num(dl.qty) > 0 ? num(l.qty) / num(dl.qty) : 0;
+      const cost = r2(num(dl.cost) * frac), amount = r2(num(dl.amount) * frac);
+      const mat = await val('SELECT fg_material_id FROM project_items WHERE id=?', l.item_id);
+      await addMove({ date: doc.date, warehouse_id: wh, material_id: mat, direction: 'in', qty: l.qty, value: cost, doc_type: 'dreturn', doc_id: doc.id, line_id: l.id, party: `مرتجع من ${client}`, notes: doc.notes });
+      pairs.push([wh, mat]);
+      await run('UPDATE delivery_return_lines SET unit_cost=?, cost=?, unit_price=?, amount=? WHERE id=?', r4(cost / num(l.qty)), cost, r4(amount / num(l.qty)), amount, l.id);
+      jl.push(dc(rev, amount, { project_id: doc.project_id, item_id: l.item_id }), cr(ar, amount, { client_id: doc.client_id, project_id: doc.project_id }),
+        dc(fg, cost, { project_id: doc.project_id, item_id: l.item_id }), cr(cogs, cost, { project_id: doc.project_id, item_id: l.item_id }));
+      tc += cost; tt += amount;
+    }
+    await settle(pairs, { type: 'dreturn', id: doc.id });
+    await run('UPDATE delivery_returns SET total_cost=?, total=? WHERE id=?', r2(tc), r2(tt), doc.id);
+    await replaceJournal({ date: doc.date, source_type: 'dreturn', source_id: doc.id, description: `مرتجع مبيعات ${doc.no} — ${await val('SELECT name FROM projects WHERE id=?', doc.project_id)}`, lines: jl, allowZero: true });
+  },
+  async unpost(cur) {
+    const used = await get(`SELECT c.no FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id JOIN delivery_return_lines rl ON rl.id=cl.return_line_id
+      WHERE rl.return_id=? AND c.status='posted' LIMIT 1`, cur.id);
+    if (used) throw new AppError(`المرتجع داخل في المستخلص ${used.no} — ألغِ المستخلص أولاً`);
+    await deleteJournals('dreturn', cur.id);
+    await removeMoves('dreturn', cur.id);
+  },
+  async enrich(h) {
+    h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id);
+    h.lines = await all(`SELECT rl.*, dl.qty delivered_qty, n.no note_no, n.date note_date, i.name item_name, u.name unit_name FROM delivery_return_lines rl
+      JOIN delivery_note_lines dl ON dl.id=rl.delivery_line_id JOIN delivery_notes n ON n.id=dl.note_id LEFT JOIN project_items i ON i.id=rl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE rl.return_id=? ORDER BY rl.id`, h.id);
+    for (const l of h.lines) { l.returned_other = r4(await returnedQty(l.delivery_line_id, h.id)); l.avail = r4(num(l.delivered_qty) - l.returned_other); }
+  },
+};
 
 // ============================================================
 //  مستخلص العميل
@@ -388,6 +468,9 @@ async function buildCertificate(id) {
   // الأسعار والمبالغ بتتقرأ من إذونات التسليم (ممكن تتغيّر بإعادة التقييم)
   for (const l of await all('SELECT cl.id, dl.qty, dl.unit_price, dl.amount FROM client_certificate_lines cl JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id WHERE cl.cert_id=?', id))
     await run('UPDATE client_certificate_lines SET qty=?, unit_price=?, amount=? WHERE id=?', l.qty, l.unit_price, l.amount, l.id);
+  // سطور المرتجعات بالسالب (الكمية والقيمة) — بتنقّص إجمالي المستخلص
+  for (const l of await all('SELECT cl.id, rl.qty, rl.unit_price, rl.amount FROM client_certificate_lines cl JOIN delivery_return_lines rl ON rl.id=cl.return_line_id WHERE cl.cert_id=?', id))
+    await run('UPDATE client_certificate_lines SET qty=?, unit_price=?, amount=? WHERE id=?', -num(l.qty), l.unit_price, -num(l.amount), l.id);
   // كارت القوالب: قوالب الشهور المعتمدة (اللي اتقيّدت على تكلفة المبيعات) + نسبة الربح، إيرادها مع المستخلص: مدين العملاء / دائن إيرادات التوريد
   const mrows = await moldRunsFor(h, id); const moldCost = r2(mrows.reduce((t, x) => t + num(x.mold_cost), 0)); const moldPct = moldCost > 0 ? await profitPct() : 0; const moldAmount = r2(moldCost * (1 + moldPct / 100));
   await run('UPDATE costing_runs SET mold_cert_id=NULL WHERE mold_cert_id=?', id);
@@ -410,7 +493,7 @@ async function buildCertificate(id) {
 
 DOCS.client_certificate = {
   table: 'client_certificates', lines: 'client_certificate_lines', fk: 'cert_id', seq: 'client_certificate',
-  cols: ['date', 'client_id', 'project_id', 'period_from', 'period_to', 'notes'], lineCols: ['delivery_line_id', 'item_id'], blank: (l) => !l.delivery_line_id,
+  cols: ['date', 'client_id', 'project_id', 'period_from', 'period_to', 'notes'], lineCols: ['delivery_line_id', 'return_line_id', 'item_id'], blank: (l) => !l.delivery_line_id && !l.return_line_id,
   async validate(p, lines, id) {
     const prj = await get('SELECT * FROM projects WHERE id=?', p.project_id);
     if (!prj) throw new AppError('اختر المشروع');
@@ -418,6 +501,15 @@ DOCS.client_certificate = {
     p.client_id = prj.client_id;
     const seen = new Set();
     for (const l of lines) {
+      if (l.return_line_id) {
+        const rl = await get(`SELECT rl.*, r.project_id, r.status, r.no FROM delivery_return_lines rl JOIN delivery_returns r ON r.id=rl.return_id WHERE rl.id=?`, l.return_line_id);
+        if (!rl || rl.status === 'void') throw new AppError('بند مرتجع غير موجود أو ملغي');
+        if (rl.project_id !== Number(p.project_id)) throw new AppError(`بند المرتجع ${rl.no} لا يتبع المشروع`);
+        if (seen.has('r' + rl.id)) throw new AppError('بند مرتجع مكرر'); seen.add('r' + rl.id);
+        const o = await get(`SELECT c.no FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.return_line_id=? AND c.status='posted' ${id ? 'AND c.id<>?' : ''} LIMIT 1`, ...[rl.id, ...(id ? [id] : [])]);
+        if (o) throw new AppError(`بند من المرتجع ${rl.no} داخل بالفعل في المستخلص ${o.no}`);
+        l.item_id = rl.item_id; l.delivery_line_id = null; continue;
+      }
       const dl = await get(`SELECT dl.*, n.project_id, n.status, n.no FROM delivery_note_lines dl JOIN delivery_notes n ON n.id=dl.note_id WHERE dl.id=?`, l.delivery_line_id);
       if (!dl || dl.status === 'void') throw new AppError('بند تسليم غير موجود أو إذنه ملغي');
       { const pend = await notePending(dl.note_id); if (pend.length) throw new AppError(`إذن التسليم ${dl.no} لم يكتمل اعتماده — بانتظار: ${pend.join('، ')}`); }
@@ -452,8 +544,11 @@ DOCS.client_certificate = {
     h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id);
     h.adjustments = await all('SELECT * FROM client_certificate_adjustments WHERE cert_id=? ORDER BY id', h.id);
     h.mold_months = await all('SELECT month, mold_cost FROM costing_runs WHERE mold_cert_id=? ORDER BY month', h.id);
-    h.lines = await all(`SELECT cl.*, i.name item_name, n.no note_no, n.date note_date, u.name unit_name FROM client_certificate_lines cl JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id
-      JOIN delivery_notes n ON n.id=dl.note_id LEFT JOIN project_items i ON i.id=cl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE cl.cert_id=? ORDER BY n.date, cl.id`, h.id);
+    const dls = await all(`SELECT cl.*, i.name item_name, n.no note_no, n.date note_date, u.name unit_name FROM client_certificate_lines cl JOIN delivery_note_lines dl ON dl.id=cl.delivery_line_id
+      JOIN delivery_notes n ON n.id=dl.note_id LEFT JOIN project_items i ON i.id=cl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE cl.cert_id=?`, h.id);
+    const rls = await all(`SELECT cl.*, i.name item_name, 'مرتجع ' || r.no note_no, r.date note_date, u.name unit_name FROM client_certificate_lines cl JOIN delivery_return_lines rl ON rl.id=cl.return_line_id
+      JOIN delivery_returns r ON r.id=rl.return_id LEFT JOIN project_items i ON i.id=cl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE cl.cert_id=?`, h.id);
+    h.lines = [...dls, ...rls].sort((a, b) => String(a.note_date).localeCompare(String(b.note_date)) || a.id - b.id);
   },
 };
 /** بنود التسليم المتاحة للمستخلص (مش داخلة في مستخلص تاني) */
@@ -467,7 +562,15 @@ export async function certifiableLines(projectId, { from, to, certId } = {}) {
     ORDER BY n.date, dl.id`, ...p);
   const ok = new Map(); const out = [];
   for (const r of rows) { if (!ok.has(r.note_id)) ok.set(r.note_id, !(await notePending(r.note_id)).length); if (ok.get(r.note_id)) out.push(r); }
-  return out;   // الأذون المكتمل اعتمادها بس
+  // مرتجعات المبيعات غير المستخلصة: سطور بالسالب
+  const rw = []; const rp = [projectId];
+  if (from) { rw.push('r.date>=?'); rp.push(from); } if (to) { rw.push('r.date<=?'); rp.push(to); }
+  const rets = await all(`SELECT NULL delivery_line_id, rl.id return_line_id, rl.item_id, i.name item_name, u.name unit_name, 'مرتجع ' || r.no note_no, r.date note_date, -rl.qty qty, rl.unit_price, -rl.amount amount
+    FROM delivery_return_lines rl JOIN delivery_returns r ON r.id=rl.return_id JOIN project_items i ON i.id=rl.item_id LEFT JOIN units u ON u.id=i.unit_id
+    WHERE r.project_id=? AND r.status='posted' ${rw.length ? 'AND ' + rw.join(' AND ') : ''}
+      AND NOT EXISTS (SELECT 1 FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.return_line_id=rl.id AND c.status='posted' ${certId ? 'AND c.id<>' + Number(certId) : ''})
+    ORDER BY r.date, rl.id`, ...rp);
+  return [...out, ...rets];   // الأذون المكتمل اعتمادها بس + المرتجعات
 }
 
 /** تشغيل تلقائي مرة بعد مرة (آمن للتكرار): سجلات الإنتاج المعتمدة القديمة اللي كمياتها لسه ما دخلتش المخزن (شهرها لسه ما اتعتمدش) بتدخل بقيمة صفر */
@@ -500,7 +603,8 @@ export async function quantitiesReport(month, projectId = null) {
     const q = async (sql, ...a) => num(await val(sql, ...a));
     const inMonth = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND substr(d.date,1,7)=?`, it.item_id, month);
     const toDate = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);
-    const delivered = await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);
+    const delivered = await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end)
+      - await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_return_lines l JOIN delivery_returns d ON d.id=l.return_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);   // صافي المسلّم بعد المرتجعات
     const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=?`, it.item_id, end);
     const stock = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
     out.push({ ...it, contract_qty: null, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),

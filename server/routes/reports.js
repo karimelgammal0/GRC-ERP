@@ -11,7 +11,7 @@ const TYPE_LBL = { material: 'أصناف', labor: 'عمالة', expense: 'مصر
 async function attachMoveDocs(moves) {
   const ids = (t, f = (m) => m.doc_type === t) => [...new Set(moves.filter(f).map((m) => Number(m.doc_id)).filter(Boolean))];
   const inList = (a) => a.map(() => '?').join(',');
-  const noTable = { receipt: 'goods_receipts', invoice: 'purchase_invoices', preturn: 'purchase_returns', adjustment: 'stock_adjustments', delivery: 'delivery_notes' };
+  const noTable = { receipt: 'goods_receipts', invoice: 'purchase_invoices', preturn: 'purchase_returns', adjustment: 'stock_adjustments', delivery: 'delivery_notes', dreturn: 'delivery_returns' };
   const nos = {};
   for (const [t, tb] of Object.entries(noTable)) { const a = ids(t); if (a.length) for (const r of await all(`SELECT id, no FROM ${tb} WHERE id IN (${inList(a)})`, ...a)) nos[`${t}:${r.id}`] = { no: r.no }; }
   const iss = ids('issue'); const lines = [...new Set(moves.filter((m) => m.doc_type === 'issue').map((m) => Number(m.line_id)).filter(Boolean))];
@@ -237,6 +237,11 @@ export function reportRouter() {
     if (req.query.from) { w.push('n.date>=?'); p.push(req.query.from); } if (req.query.to) { w.push('n.date<=?'); p.push(req.query.to); } if (req.query.project_id) { w.push('n.project_id=?'); p.push(req.query.project_id); }
     const rows = await all(`SELECT pr.id project_id, pr.name project_name, c.name client_name, COALESCE(SUM(n.total),0) revenue, COALESCE(SUM(n.total_cost),0) cost, COUNT(*) notes
       FROM delivery_notes n JOIN projects pr ON pr.id=n.project_id LEFT JOIN clients c ON c.id=n.client_id WHERE ${w.join(' AND ')} GROUP BY pr.id, pr.name, c.name ORDER BY revenue DESC`, ...p);
+    // مرتجعات المبيعات بتتخصم من الإيراد والتكلفة
+    const rw = ["r.status='posted'"]; const rp = [];
+    if (req.query.from) { rw.push('r.date>=?'); rp.push(req.query.from); } if (req.query.to) { rw.push('r.date<=?'); rp.push(req.query.to); } if (req.query.project_id) { rw.push('r.project_id=?'); rp.push(req.query.project_id); }
+    const rets = new Map((await all(`SELECT r.project_id, COALESCE(SUM(r.total),0) revenue, COALESCE(SUM(r.total_cost),0) cost FROM delivery_returns r WHERE ${rw.join(' AND ')} GROUP BY r.project_id`, ...rp)).map((x) => [Number(x.project_id), x]));
+    for (const x of rows) { const rt = rets.get(Number(x.project_id)); if (rt) { x.revenue = Number(x.revenue) - Number(rt.revenue); x.cost = Number(x.cost) - Number(rt.cost); } }
     const out = rows.map((x) => ({ ...x, revenue: r2(x.revenue), cost: r2(x.cost), profit: r2(x.revenue - x.cost), margin: x.revenue > 0 ? r2((x.revenue - x.cost) / x.revenue * 100) : 0 }));
     const tr = r2(out.reduce((s, x) => s + x.revenue, 0)), tc = r2(out.reduce((s, x) => s + x.cost, 0));
     res.json({ rows: out, revenue: tr, cost: tc, profit: r2(tr - tc), margin: tr > 0 ? r2((tr - tc) / tr * 100) : 0 });

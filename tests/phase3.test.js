@@ -101,6 +101,42 @@ await voidDoc('voucher', c1.id, U); near(await val('SELECT paid_amount FROM clie
 await voidDoc('voucher', c2.id, U); near(await val('SELECT paid_amount FROM client_certificates WHERE id=?', cert.id), 0, 'إلغاء السندين = المستخلص مفتوح');
 await voidDoc('client_certificate', cert.id, U); ok(!(await val('SELECT mold_cert_id FROM costing_runs WHERE month=? AND project_id=?', '2026-06', prj)), 'إلغاء المستخلص حرّر قوالب الشهر'); ok((await P3.certifiableLines(prj, {})).length === 3, 'إلغاء المستخلص رجّع البنود'); near(await bal('1234'), 0, 'المحتجز اتلغى');
 
+console.log('▶ مرتجعات المبيعات');
+{
+  const d1l = d1.lines[0].id; const b0 = { rev: await bal('4100'), ar: await bal('1240'), cogs: await bal('5900'), fg: await bal('1222') };
+  const stk0 = Number((await get('SELECT qty FROM material_stock WHERE material_id=?', fgA)).qty);
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-04', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /قبل تاريخ إذن التسليم/, 'مرتجع قبل تاريخ الإذن');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 6 }] }, null, U), /أكبر من المتاح/, 'مرتجع أكتر من المسلّم');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: other, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /مش مربوط بعميل|لا يتبع/, 'مرتجع على مشروع تاني');
+  const rt = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, null, U);
+  ok(rt.no?.startsWith('SRT-'), 'ترقيم SRT'); near(rt.total_cost, 960, 'تكلفة المرتجع = 2 × 480 من تكلفة الإذن'); near(rt.total, 1056, 'قيمة المرتجع = 2 × 528');
+  near(await bal('4100') - b0.rev, 1056, 'الإيراد اتعكس'); near(await bal('1240') - b0.ar, -1056, 'العملاء اتخصموا'); near(await bal('5900') - b0.cogs, -960, 'تكلفة المبيعات اتعكست'); near(await bal('1222') - b0.fg, 960, 'المخزن التام زاد بالتكلفة');
+  near(Number((await get('SELECT qty FROM material_stock WHERE material_id=?', fgA)).qty) - stk0, 2, 'الكمية رجعت لمخزن التام');
+  const tbR = await get('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines'); near(tbR.d, Number(tbR.c), 'القيود متوازنة بعد المرتجع', 0.001);
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 4 }] }, null, U), /أكبر من المتاح/, 'المتاح بعد مرتجع سابق = 3');
+  const rl = await P3.returnableLines(prj); near(rl.find((x) => x.delivery_line_id === d1l).avail, 3, 'المتاح للإرجاع في الشاشة'); ok(rl.length === 3, 'بنود قابلة للإرجاع');
+  // تعديل المرتجع: الكمية الجديدة بتتحسب من غير المرتجع نفسه
+  const rt2 = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 3 }] }, rt.id, U);
+  near(rt2.total, 1584, 'تعديل المرتجع لـ 3 قطع'); near(await bal('1222') - b0.fg, 1440, 'مخزن التام بعد التعديل');
+  await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U);
+  await throws(() => voidDoc('delivery_note', d1.id, U), /مرتجع/, 'منع إلغاء إذن عليه مرتجع');
+  // المستخلص: المرتجع بينزل كسطر بالسالب وخصم المحتجز بيتحسب على الصافي
+  const cl = (await P3.certifiableLines(prj, {})); const neg = cl.find((x) => x.return_line_id); ok(neg && Number(neg.qty) === -2 && Math.abs(Number(neg.amount) + 1056) < 0.011, 'المرتجع ظاهر للمستخلص بالسالب');
+  const c = await saveDoc('client_certificate', { date: '2026-07-31', project_id: prj, period_from: '2026-07-01', period_to: '2026-07-31', adjustments: [{ type_id: dt }],
+    lines: [{ delivery_line_id: cl.find((x) => x.delivery_line_id === d1l).delivery_line_id }, { return_line_id: neg.return_line_id }] }, null, U);
+  near(c.gross, 2640 - 1056 + 5500, 'إجمالي المستخلص بعد المرتجع'); near(c.deductions_total, (2640 - 1056 + 5500) * 0.05, 'المحتجز على الصافي بعد المرتجع');
+  ok(c.lines.some((l) => Number(l.qty) === -2 && /مرتجع/.test(l.note_no)), 'سطر المرتجع في المستخلص');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U), /المستخلص/, 'منع تعديل مرتجع داخل في مستخلص');
+  await throws(() => voidDoc('delivery_return', rt.id, U), /المستخلص/, 'منع إلغاء مرتجع داخل في مستخلص');
+  await throws(() => saveDoc('client_certificate', { date: '2026-07-31', project_id: prj, lines: [{ return_line_id: neg.return_line_id }] }, null, U), /داخل بالفعل/, 'مرتجع داخل في مستخلص تاني');
+  ok(!(await P3.certifiableLines(prj, {})).some((x) => x.return_line_id), 'المرتجع المستخلص مبيظهرش تاني');
+  await voidDoc('client_certificate', c.id, U);
+  ok((await P3.certifiableLines(prj, {})).some((x) => x.return_line_id), 'إلغاء المستخلص رجّع المرتجع للمتاح');
+  const prf = await P3.quantitiesReport('2026-07', prj); near(prf.find((x) => x.item_id === itA).delivered, 5, 'صافي المسلّم = 7 − 2');
+  await voidDoc('delivery_return', rt.id, U);
+  near(await bal('4100') - b0.rev, 0, 'إلغاء المرتجع رجّع الإيراد'); near(await bal('1222') - b0.fg, 0, 'وعكس المخزن'); near(Number((await get('SELECT qty FROM material_stock WHERE material_id=?', fgA)).qty) - stk0, 0, 'وكمية التام');
+}
+
 console.log('▶ إعادة التقييم وإعادة الفتح');
 await voidDoc('delivery_note', d1.id, U); await voidDoc('delivery_note', d2.id, U);
 near(await bal('5900'), 5000, 'تكلفة المبيعات رجعت لقوالب الشهر بس'); near(await bal('1222'), 12000, 'المخزن رجع لقيمة التام');
