@@ -381,7 +381,7 @@ const returnedQty = async (deliveryLineId, exceptReturnId = 0) =>
   num(await val(`SELECT COALESCE(SUM(rl.qty),0) FROM delivery_return_lines rl JOIN delivery_returns r ON r.id=rl.return_id WHERE rl.delivery_line_id=? AND r.status='posted' ${exceptReturnId ? 'AND r.id<>?' : ''}`, ...[deliveryLineId, ...(exceptReturnId ? [exceptReturnId] : [])]));
 /** بنود التسليم اللي لسه فيها كمية تتّرجع (لشاشة المرتجع) */
 export async function returnableLines(projectId, returnId = 0) {
-  const rows = await all(`SELECT dl.id delivery_line_id, dl.item_id, i.name item_name, u.name unit_name, n.no note_no, n.date note_date, dl.qty delivered_qty, dl.unit_price
+  const rows = await all(`SELECT dl.id delivery_line_id, dl.note_id, dl.item_id, i.name item_name, u.name unit_name, n.no note_no, n.date note_date, dl.qty delivered_qty, dl.unit_price
     FROM delivery_note_lines dl JOIN delivery_notes n ON n.id=dl.note_id JOIN project_items i ON i.id=dl.item_id LEFT JOIN units u ON u.id=i.unit_id
     WHERE n.project_id=? AND n.status='posted' ORDER BY n.date DESC, dl.id`, projectId);
   const out = [];
@@ -390,8 +390,13 @@ export async function returnableLines(projectId, returnId = 0) {
 }
 DOCS.delivery_return = {
   table: 'delivery_returns', lines: 'delivery_return_lines', fk: 'return_id', seq: 'delivery_return',
-  cols: ['date', 'project_id', 'client_id', 'site_id', 'manual_no', 'notes'], lineCols: ['delivery_line_id', 'item_id', 'qty', 'notes'], blank: (l) => !l.delivery_line_id || !(num(l.qty) > 0),
+  cols: ['date', 'note_id', 'project_id', 'client_id', 'site_id', 'manual_no', 'notes'], lineCols: ['delivery_line_id', 'item_id', 'qty', 'notes'], blank: (l) => !l.delivery_line_id || !(num(l.qty) > 0),
   async validate(p, lines, id) {
+    // المرتجع بيتعمل على إذن تسليم واحد محدد، والمشروع والعميل بيتاخدوا منه
+    if (!p.note_id) throw new AppError('اختر إذن التسليم المراد الإرجاع منه');
+    const note = await get('SELECT * FROM delivery_notes WHERE id=?', p.note_id);
+    if (!note || note.status !== 'posted') throw new AppError('إذن التسليم غير موجود أو ملغي');
+    p.project_id = note.project_id;
     const prj = await get('SELECT * FROM projects WHERE id=?', p.project_id);
     if (!prj) throw new AppError('اختر المشروع');
     if (!prj.client_id) throw new AppError('المشروع ده مش مربوط بعميل — حدد العميل في الإعدادات ← المشروعات');
@@ -401,7 +406,7 @@ DOCS.delivery_return = {
     for (const l of lines) {
       const dl = await get(`SELECT dl.*, n.project_id, n.status, n.no, n.date FROM delivery_note_lines dl JOIN delivery_notes n ON n.id=dl.note_id WHERE dl.id=?`, l.delivery_line_id);
       if (!dl || dl.status !== 'posted') throw new AppError('بند تسليم غير موجود أو إذنه ملغي');
-      if (dl.project_id !== Number(p.project_id)) throw new AppError(`بند الإذن ${dl.no} لا يتبع المشروع المختار`);
+      if (Number(dl.note_id) !== Number(p.note_id)) throw new AppError(`البند من الإذن ${dl.no} — لا يتبع إذن التسليم المختار`);
       if (String(p.date) < String(dl.date)) throw new AppError(`تاريخ المرتجع قبل تاريخ إذن التسليم ${dl.no} (${dl.date})`);
       if (seen.has(dl.id)) throw new AppError(`بند مكرر من الإذن ${dl.no}`); seen.add(dl.id);
       const name = await val('SELECT name FROM project_items WHERE id=?', dl.item_id);
@@ -441,6 +446,7 @@ DOCS.delivery_return = {
   },
   async enrich(h) {
     h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id);
+    h.note_no = h.note_id ? await val('SELECT no FROM delivery_notes WHERE id=?', h.note_id) : null;
     h.lines = await all(`SELECT rl.*, dl.qty delivered_qty, n.no note_no, n.date note_date, i.name item_name, u.name unit_name FROM delivery_return_lines rl
       JOIN delivery_note_lines dl ON dl.id=rl.delivery_line_id JOIN delivery_notes n ON n.id=dl.note_id LEFT JOIN project_items i ON i.id=rl.item_id LEFT JOIN units u ON u.id=i.unit_id WHERE rl.return_id=? ORDER BY rl.id`, h.id);
     for (const l of h.lines) { l.returned_other = r4(await returnedQty(l.delivery_line_id, h.id)); l.avail = r4(num(l.delivered_qty) - l.returned_other); }

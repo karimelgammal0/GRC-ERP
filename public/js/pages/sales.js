@@ -108,27 +108,33 @@ export const deliveriesPage = docScreen({ perm: 'sales.deliveries', type: 'deliv
 });
 
 // ---------------- مرتجعات المبيعات (مرتجع من بنود إذن تسليم) ----------------
-const loadReturnable = async (ctx) => {
-  if (!ctx.header.project_id) throw new Error('اختر المشروع أولاً');
-  const rows = await GET('/p3/returnable', { project_id: ctx.header.project_id, return_id: ctx.doc?.id || '' });
-  if (!rows.length) { ctx.toast('مفيش بنود تسليم متاحة للإرجاع على المشروع ده'); return; }
-  const keep = new Map(ctx.lines.filter((l) => l.delivery_line_id && Number(l.qty) > 0).map((l) => [Number(l.delivery_line_id), l.qty]));   // الكميات المكتوبة قبل كده تفضل
-  ctx.setLines(rows.map((r) => ({ ...r, qty: keep.get(Number(r.delivery_line_id)) ?? '' }))); ctx.refresh?.();
+// المرتجع بيتعمل على إذن تسليم واحد: اختار الإذن وبنوده بتتحمّل لوحدها بالكميات المتاحة للإرجاع (المسلّم − المرتجع سابقاً)
+const loadReturnRows = async (ctx) => {
+  const p = ctx.header.project_id;
+  ctx.st.rows = p ? await GET('/p3/returnable', { project_id: p, return_id: ctx.doc?.id || '' }) : [];
+  ctx.rebuildHeader();
 };
+const pickReturnNote = (ctx, noteId) => {
+  const rows = (ctx.st.rows || []).filter((r) => Number(r.note_id) === Number(noteId));
+  ctx.setLines(rows.length ? rows.map((r) => ({ ...r, qty: '' })) : [{}]);
+};
+const returnNotes = (ctx) => { const seen = new Map(); (ctx.st.rows || []).forEach((r) => { if (!seen.has(r.note_id)) seen.set(r.note_id, `${r.note_no} — ${r.note_date}`); });
+  if (ctx.header.note_id && !seen.has(Number(ctx.header.note_id)) && ctx.doc?.note_no) seen.set(Number(ctx.header.note_id), ctx.doc.note_no); return [...seen]; };
 export const deliveryReturnsPage = docScreen({ perm: 'sales.delivery-returns', type: 'delivery_return', title: 'مرتجعات المبيعات', noun: 'مرتجع مبيعات', newLabel: 'مرتجع مبيعات جديد', nextNoKey: 'delivery_return',
-  note: 'المرتجع بيرجّع كمية من إذن تسليم لمخزن المنتجات التامة بنفس تكلفتها الأصلية، وبيخصم قيمتها من حساب العميل والإيراد. حمّل بنود التسليم واكتب الكمية المرتجعة للبنود المطلوبة بس — والمرتجع بيتخصم تلقائياً من أول مستخلص جديد للمشروع.',
+  note: 'اختار المشروع ثم إذن التسليم، واكتب الكمية المرتجعة للبنود المطلوبة بس (لا تزيد عن المسلّم في الإذن). المرتجع بيرجّع الكمية لمخزن المنتجات التامة بنفس تكلفتها الأصلية، وبيخصم قيمتها من العميل والإيراد، وبيتخصم تلقائياً من أول مستخلص جديد للمشروع.',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }, { k: 'client_id', l: 'العميل', t: 'fk', ref: 'clients', combo: true }],
-  print: (doc) => printSheet({ title: 'مرتجع مبيعات', no: doc.no, date: doc.date, meta: [['العميل', doc.client_name], ['المشروع', doc.project_name], ...(doc.site_id ? [['الموقع', nameOf('sites', doc.site_id)]] : []), ...(doc.manual_no ? [['رقم المستند اليدوي', doc.manual_no]] : [])],
+  print: (doc) => printSheet({ title: 'مرتجع مبيعات', no: doc.no, date: doc.date, meta: [['العميل', doc.client_name], ['المشروع', doc.project_name], ['إذن التسليم', doc.note_no], ...(doc.site_id ? [['الموقع', nameOf('sites', doc.site_id)]] : []), ...(doc.manual_no ? [['رقم المستند اليدوي', doc.manual_no]] : [])],
     cols: ['إذن التسليم الأصلي', 'البند', 'الوحدة', 'الكمية المرتجعة', 'ملاحظات'], rows: doc.lines.map((l) => [l.note_no, l.item_name, l.unit_name || '', fq(l.qty), l.notes || '']),
     totals: [['إجمالي القطع المرتجعة', fq(total(doc.lines, (l) => l.qty))]], notes: doc.notes, module: 'sales', by: doc.created_by_name, sign: [] }),
-  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'manual_no', l: 'المستند اليدوي' }, { k: 'date', l: 'التاريخ' }, { k: 'client_name', l: 'العميل' }, { k: 'project_name', l: 'المشروع' }, { k: 'site_name', l: 'الموقع' },
+  listCols: [{ k: 'no', l: 'الرقم', render: (r) => h('b', r.no) }, { k: 'manual_no', l: 'المستند اليدوي' }, { k: 'date', l: 'التاريخ' }, { k: 'note_no', l: 'إذن التسليم' }, { k: 'client_name', l: 'العميل' }, { k: 'project_name', l: 'المشروع' }, { k: 'site_name', l: 'الموقع' },
     { k: 'status', l: 'الحالة', render: (r) => statusBadge(r.status) }],
   editor: {
-    cols: 3, rebuildOn: ['project_id'],
-    header: (ctx) => [dateF, prjF, sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) },
+    cols: 3,
+    header: (ctx) => [dateF, prjF, { k: 'note_id', l: 'إذن التسليم', t: 'select', req: 1, lockOnEdit: true, options: [['', 'اختر إذن التسليم'], ...returnNotes(ctx)] },
+      sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) },
       { k: 'manual_no', l: 'رقم المستند اليدوي', t: 'text' }, { ...notesF }].filter(Boolean),
-    onHeader: (k, v, ctx) => { if (k === 'project_id') { ctx.header.client_id = byId('projects', v)?.client_id || null; ctx.header.site_id = null; ctx.setLines([{}]); } },
-    tools: [{ label: '⬇ تحميل بنود التسليم', run: loadReturnable }],
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { ctx.header.client_id = byId('projects', v)?.client_id || null; ctx.header.site_id = null; ctx.header.note_id = null; ctx.setLines([{}]); loadReturnRows(ctx); } if (k === 'note_id') pickReturnNote(ctx, v); },
+    afterOpen: loadReturnRows,
     lines: { blank: () => ({}), cols: [
       { l: 'إذن التسليم', calc: (l) => l.note_no || '', w: '110px' }, { l: 'التاريخ', calc: (l) => l.note_date || '', w: '110px' }, { l: 'البند', calc: (l) => l.item_name || '' },
       { l: 'الوحدة', calc: (l) => l.unit_name || '', w: '80px' }, { l: 'المسلّم', calc: (l) => (l.delivered_qty ? fq(l.delivered_qty) : ''), w: '90px' },

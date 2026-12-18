@@ -105,20 +105,21 @@ console.log('▶ مرتجعات المبيعات');
 {
   const d1l = d1.lines[0].id; const b0 = { rev: await bal('4100'), ar: await bal('1240'), cogs: await bal('5900'), fg: await bal('1222') };
   const stk0 = Number((await get('SELECT qty FROM material_stock WHERE material_id=?', fgA)).qty);
-  await throws(() => saveDoc('delivery_return', { date: '2026-07-04', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /قبل تاريخ إذن التسليم/, 'مرتجع قبل تاريخ الإذن');
-  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 6 }] }, null, U), /أكبر من المتاح/, 'مرتجع أكتر من المسلّم');
-  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: other, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /مش مربوط بعميل|لا يتبع/, 'مرتجع على مشروع تاني');
-  const rt = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, null, U);
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-04', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /قبل تاريخ إذن التسليم/, 'مرتجع قبل تاريخ الإذن');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 6 }] }, null, U), /أكبر من المتاح/, 'مرتجع أكتر من المسلّم');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 1 }] }, null, U), /اختر إذن التسليم/, 'لازم اختيار إذن التسليم');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d2.lines[0].id, qty: 1 }] }, null, U), /لا يتبع إذن التسليم/, 'بند من إذن تاني غير المختار');
+  const rt = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 2 }] }, null, U);
   ok(rt.no?.startsWith('SRT-'), 'ترقيم SRT'); near(rt.total_cost, 960, 'تكلفة المرتجع = 2 × 480 من تكلفة الإذن'); near(rt.total, 1056, 'قيمة المرتجع = 2 × 528');
   near(await bal('4100') - b0.rev, 1056, 'الإيراد اتعكس'); near(await bal('1240') - b0.ar, -1056, 'العملاء اتخصموا'); near(await bal('5900') - b0.cogs, -960, 'تكلفة المبيعات اتعكست'); near(await bal('1222') - b0.fg, 960, 'المخزن التام زاد بالتكلفة');
   near(Number((await get('SELECT qty FROM material_stock WHERE material_id=?', fgA)).qty) - stk0, 2, 'الكمية رجعت لمخزن التام');
   const tbR = await get('SELECT SUM(debit) d, SUM(credit) c FROM journal_lines'); near(tbR.d, Number(tbR.c), 'القيود متوازنة بعد المرتجع', 0.001);
-  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 4 }] }, null, U), /أكبر من المتاح/, 'المتاح بعد مرتجع سابق = 3');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 4 }] }, null, U), /أكبر من المتاح/, 'المتاح بعد مرتجع سابق = 3');
   const rl = await P3.returnableLines(prj); near(rl.find((x) => x.delivery_line_id === d1l).avail, 3, 'المتاح للإرجاع في الشاشة'); ok(rl.length === 3, 'بنود قابلة للإرجاع');
   // تعديل المرتجع: الكمية الجديدة بتتحسب من غير المرتجع نفسه
-  const rt2 = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 3 }] }, rt.id, U);
+  const rt2 = await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 3 }] }, rt.id, U);
   near(rt2.total, 1584, 'تعديل المرتجع لـ 3 قطع'); near(await bal('1222') - b0.fg, 1440, 'مخزن التام بعد التعديل');
-  await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U);
+  await saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U);
   await throws(() => voidDoc('delivery_note', d1.id, U), /مرتجع/, 'منع إلغاء إذن عليه مرتجع');
   // المستخلص: المرتجع بينزل كسطر بالسالب وخصم المحتجز بيتحسب على الصافي
   const cl = (await P3.certifiableLines(prj, {})); const neg = cl.find((x) => x.return_line_id); ok(neg && Number(neg.qty) === -2 && Math.abs(Number(neg.amount) + 1056) < 0.011, 'المرتجع ظاهر للمستخلص بالسالب');
@@ -126,7 +127,7 @@ console.log('▶ مرتجعات المبيعات');
     lines: [{ delivery_line_id: cl.find((x) => x.delivery_line_id === d1l).delivery_line_id }, { return_line_id: neg.return_line_id }] }, null, U);
   near(c.gross, 2640 - 1056 + 5500, 'إجمالي المستخلص بعد المرتجع'); near(c.deductions_total, (2640 - 1056 + 5500) * 0.05, 'المحتجز على الصافي بعد المرتجع');
   ok(c.lines.some((l) => Number(l.qty) === -2 && /مرتجع/.test(l.note_no)), 'سطر المرتجع في المستخلص');
-  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U), /المستخلص/, 'منع تعديل مرتجع داخل في مستخلص');
+  await throws(() => saveDoc('delivery_return', { date: '2026-07-10', project_id: prj, note_id: d1.id, lines: [{ delivery_line_id: d1l, qty: 2 }] }, rt.id, U), /المستخلص/, 'منع تعديل مرتجع داخل في مستخلص');
   await throws(() => voidDoc('delivery_return', rt.id, U), /المستخلص/, 'منع إلغاء مرتجع داخل في مستخلص');
   await throws(() => saveDoc('client_certificate', { date: '2026-07-31', project_id: prj, lines: [{ return_line_id: neg.return_line_id }] }, null, U), /داخل بالفعل/, 'مرتجع داخل في مستخلص تاني');
   ok(!(await P3.certifiableLines(prj, {})).some((x) => x.return_line_id), 'المرتجع المستخلص مبيظهرش تاني');
