@@ -702,6 +702,7 @@ CREATE TABLE IF NOT EXISTS delivery_return_lines (
   notes TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_drl_dl ON delivery_return_lines(delivery_line_id);
+ALTER TABLE delivery_returns ADD COLUMN IF NOT EXISTS note_id INTEGER;   -- إذن التسليم الأصلي (المرتجع بيتعمل على إذن واحد)
 -- المستخلص بينزّل المرتجعات كسطور بالسالب (الكمية والقيمة) عشان نسبة الخصومات تتحسب على الصافي
 ALTER TABLE client_certificate_lines ALTER COLUMN delivery_line_id DROP NOT NULL;
 ALTER TABLE client_certificate_lines ADD COLUMN IF NOT EXISTS return_line_id INTEGER;
