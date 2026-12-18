@@ -11,6 +11,7 @@ export function phase3Router() {
   // مستخلصات العميل المفتوحة للتحصيل (المتبقي > 0) — لسطر المقبوضات في سند القبض
   r.get('/open-certificates', async (req, res) => { need(req, ['finance.other.create', 'finance.other.edit', 'finance.other']); res.json(await all(`SELECT c.id, c.no, c.date, c.net, c.paid_amount, c.net-c.paid_amount remaining, c.project_id, p.name project_name FROM client_certificates c JOIN projects p ON p.id=c.project_id WHERE c.client_id=? AND c.status='posted' AND (c.net-c.paid_amount>0.004 OR c.id=?) ORDER BY c.date, c.id`, Number(req.query.client_id) || 0, Number(req.query.include) || 0)); });
   r.get('/cert-mold', async (req, res) => { need(req, 'sales.certificates'); res.json(await P3.certMold(Number(req.query.project_id), { from: req.query.from, to: req.query.to, certId: Number(req.query.cert_id) || 0, date: req.query.date })); });
+  r.get('/returnable', async (req, res) => { need(req, 'sales.delivery-returns'); res.json(await P3.returnableLines(Number(req.query.project_id), Number(req.query.return_id) || 0)); });
   r.get('/certifiable', async (req, res) => { need(req, 'sales.certificates'); res.json(await P3.certifiableLines(Number(req.query.project_id), { from: req.query.from, to: req.query.to, certId: req.query.cert_id })); });
   return r;
 }

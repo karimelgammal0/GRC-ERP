@@ -2,7 +2,7 @@ import { h, GET, POST, L, META, can, loadLookups, modal, formGrid, fmt, fq, toda
 import { docScreen, dateF, notesF, total, qtyCol, matChange } from '../docs-ui.js';
 
 export const KINDS = [['production', 'صرف إنتاج (مشروع + بند + مرحلة)'], ['site', 'تحويل لموقع'], ['overhead', 'تشغيل غير مباشر (بدون مشروع)']];
-export const DOC_LABEL = { receipt: 'إذن استلام', invoice: 'فاتورة شراء', preturn: 'مرتجع مشتريات', issue: 'صرف', adjustment: 'جرد وتسوية', opening: 'رصيد افتتاحي', fgrun: 'إنتاج تام (تحميل التكلفة)', prodlog: 'إنتاج تام (دخول كمية)', delivery: 'تسليم لعميل' };
+export const DOC_LABEL = { receipt: 'إذن استلام', invoice: 'فاتورة شراء', preturn: 'مرتجع مشتريات', issue: 'صرف', adjustment: 'جرد وتسوية', opening: 'رصيد افتتاحي', fgrun: 'إنتاج تام (تحميل التكلفة)', prodlog: 'إنتاج تام (دخول كمية)', delivery: 'تسليم لعميل', dreturn: 'مرتجع مبيعات' };
 const unitOf = (mid) => nameOf('units', byId('materials', mid)?.unit_id);
 const mapStock = async (ctx) => {
   const wh = ctx.header.warehouse_id; if (!wh) { ctx.stock = {}; return; }
@@ -195,7 +195,7 @@ export async function balancesPage(root, params) {
 // ---------------- كارت الصنف (بنفس شكل شيت الإكسل) ----------------
 // رقم الإذن كرابط يفتح الإذن نفسه (لو المستخدم ليه صلاحية الصفحة)
 const docPageOf = (r) => ({ issue: ['inventory', r.doc_kind === 'site' || r.doc_kind === 'site_in' ? 'site-transfers' : r.doc_kind === 'return' ? 'returns' : 'issues'], adjustment: ['inventory', 'adjustments'],
-  delivery: ['sales', 'deliveries'], receipt: ['purchases', 'receipts'], invoice: ['purchases', 'invoices'], preturn: ['purchases', 'returns'] }[r.doc_type] || null);
+  delivery: ['sales', 'deliveries'], dreturn: ['sales', 'delivery-returns'], receipt: ['purchases', 'receipts'], invoice: ['purchases', 'invoices'], preturn: ['purchases', 'returns'] }[r.doc_type] || null);
 const docLink = (r) => { if (!r.doc_no) return ''; const pg = docPageOf(r); return pg && can(`${pg[0]}.${pg[1]}`) ? h('a', { href: `#/${pg[0]}/${pg[1]}?id=${r.doc_id}`, title: 'فتح الإذن' }, r.doc_no) : r.doc_no; };
 export async function stockCardPage(root, params) {
   const host = h('div');

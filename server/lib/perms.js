@@ -26,7 +26,7 @@ export const CATALOG = [
   { id: 'costs', title: 'التكاليف', pages: [
     P('unit-cost', 'تكلفة المتر', [['save', 'حفظ المدخلات']]), P('month-close', 'اعتماد تكاليف المشروعات', [['approve', 'اعتماد الشهر'], ['reopen', 'إعادة فتح شهر معتمد']]), P('history', 'سجل أسعار المتر'), P('control', 'مراقبة التكاليف (عرض ومقارنة فقط)'), P('config', 'ربط المراحل والمواد', [['edit', 'تعديل']])] },
   { id: 'production', title: 'الإنتاج التام', pages: [P('log', 'سجل الإنتاج التام', [...DOC, ['approve', 'اعتماد سجل إنتاج (مسودة ← معتمد)'], ['reopen', 'إعادة فتح سجل إنتاج معتمد للتعديل']]), P('quantities', 'كميات الإنتاج التام'), P('fg-stock', 'مخزن المنتجات التامة')] },
-  { id: 'sales', title: 'المبيعات والمستخلصات', pages: [P('deliveries', 'إذونات تسليم للعملاء', DOC), P('certificates', 'مستخلصات العملاء', DOC), P('client-balances', 'أرصدة العملاء وأعمار الديون'), P('client-statement', 'كشف حساب عميل'), P('profitability', 'ربحية المشروعات')] },
+  { id: 'sales', title: 'المبيعات والمستخلصات', pages: [P('deliveries', 'إذونات تسليم للعملاء', DOC), P('delivery-returns', 'مرتجعات المبيعات', DOC), P('certificates', 'مستخلصات العملاء', DOC), P('client-balances', 'أرصدة العملاء وأعمار الديون'), P('client-statement', 'كشف حساب عميل'), P('profitability', 'ربحية المشروعات')] },
   { id: 'accounts', title: 'الحسابات', pages: [
     P('chart', 'دليل الحسابات', [...CRUD, ['import', 'استيراد CSV']]), P('periods', 'الفترات المالية', [['generate', 'إنشاء فترات سنة'], ['toggle', 'قفل / فتح فترة']]),
     P('journals', 'قيود اليومية', CRUD), P('templates', 'نماذج القيود', CRUD), P('account-links', 'ربط الحسابات', [['edit', 'تعديل الربط']]), P('sequences', 'ترقيم المستندات', [['edit', 'تعديل']])] },

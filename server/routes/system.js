@@ -44,7 +44,7 @@ export async function systemRouter() {
   // بحث شامل: مستندات (بالرقم أو الملاحظات) + سجلات التكويد (بالاسم أو الكود) — بحسب صلاحيات المستخدم
   const DOC_LABELS = [['purchase_request', 'purchase_requests', 'طلب شراء'], ['purchase_order', 'purchase_orders', 'أمر توريد'], ['goods_receipt', 'goods_receipts', 'إذن استلام'], ['purchase_invoice', 'purchase_invoices', 'فاتورة شراء'],
     ['purchase_return', 'purchase_returns', 'مرتجع شراء'], ['stock_issue', 'stock_issues', 'إذن مخزن'], ['stock_adjustment', 'stock_adjustments', 'جرد وتسوية'], ['labor_sheet', 'labor_sheets', 'كشف يومية'], ['labor_advance', 'labor_advances', 'سلف عمال يومية'],
-    ['external_advance', 'external_advances', 'سلفة خارجية'], ['payroll', 'payroll_runs', 'كشف رواتب'], ['voucher', 'vouchers', 'سند'], ['production_log', 'production_logs', 'سجل إنتاج'], ['delivery_note', 'delivery_notes', 'إذن تسليم'], ['client_certificate', 'client_certificates', 'مستخلص']];
+    ['external_advance', 'external_advances', 'سلفة خارجية'], ['payroll', 'payroll_runs', 'كشف رواتب'], ['voucher', 'vouchers', 'سند'], ['production_log', 'production_logs', 'سجل إنتاج'], ['delivery_note', 'delivery_notes', 'إذن تسليم'], ['delivery_return', 'delivery_returns', 'مرتجع مبيعات'], ['client_certificate', 'client_certificates', 'مستخلص']];
   r.get('/search', async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60); const out = [];
     if (q.length < 2) return res.json(out);
