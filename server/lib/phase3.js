@@ -626,15 +626,24 @@ export async function saveContractQtys(projectId, rows, user) {
     return await getContractQtys(projectId);
   });
 }
+/** شاشة العقود: الكميات المحفوظة + كمية المقايسة لكل بند + موقف التنفيذ (منتج/مسلّم/مستخلص/متبقي) لكل بند × موقع */
+export async function contractsOverview(projectId) {
+  const rows = await getContractQtys(projectId);
+  const boq = Object.fromEntries((await all('SELECT id, qty FROM project_items WHERE project_id=? AND active=1', projectId)).map((x) => [x.id, x.qty === null || x.qty === undefined ? null : num(x.qty)]));
+  const month = new Date().toISOString().slice(0, 7);
+  const stats = (await quantitiesReport(month, projectId)).map((x) => ({ site_id: x.site_id, item_id: x.item_id, to_date: x.to_date, delivered: x.delivered, certified: x.certified, remaining: x.remaining }));
+  return { rows, boq, stats };
+}
 /** المتبقي للتصنيع = الكمية التعاقدية − المنتج المعتمد. بدون كمية تعاقدية بتتحسب صفر (المتبقي = −المنتج) */
 export const remainingOf = (contractQty, produced) => r4(num(contractQty) - num(produced));
 /** الباقي للتصنيع لكل بند نشط في المشروع/الموقع (من سجلات الإنتاج المعتمدة، من غير السجل الحالي لو بيتعدّل) */
 export async function itemsRemaining(projectId, excludeLogId = null, siteId = null) {
   const sid = Number(siteId) || 0;
-  const rows = await all(`SELECT i.id item_id, (SELECT SUM(c.qty) FROM contract_qtys c WHERE c.item_id=i.id AND COALESCE(c.site_id,0)=?) contract_qty,
+  const rows = await all(`SELECT i.id item_id, COALESCE((SELECT SUM(c.qty) FROM contract_qtys c WHERE c.item_id=i.id AND COALESCE(c.site_id,0)=?),
+        CASE WHEN ? = 0 AND NOT EXISTS (SELECT 1 FROM sites st WHERE st.project_id=i.project_id AND st.active=1) AND NOT EXISTS (SELECT 1 FROM contract_qtys c2 WHERE c2.item_id=i.id) THEN i.qty END) contract_qty,
       COALESCE((SELECT SUM(l.qty) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id
       WHERE l.item_id=i.id AND d.status='posted' AND d.id<>? AND COALESCE(d.site_id,0)=?),0) produced
-    FROM project_items i WHERE i.project_id=? AND i.active=1`, sid, excludeLogId || 0, sid, projectId);
+    FROM project_items i WHERE i.project_id=? AND i.active=1`, sid, sid, excludeLogId || 0, sid, projectId);
   return Object.fromEntries(rows.map((x) => [x.item_id, remainingOf(x.contract_qty, x.produced)]));
 }
 
@@ -642,9 +651,9 @@ export async function itemsRemaining(projectId, excludeLogId = null, siteId = nu
 export async function quantitiesReport(month, projectId = null) {
   if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح (YYYY-MM)');
   const end = monthEnd(month); const w = projectId ? 'AND i.project_id=?' : ''; const pp = projectId ? [projectId] : [];
-  const items = await all(`SELECT i.id item_id, i.name, i.qty contract_qty, i.area_m2, p.id project_id, p.name project_name, u.name unit_name, i.fg_material_id
+  const items = await all(`SELECT i.id item_id, i.name, i.qty boq_qty, i.area_m2, p.id project_id, p.name project_name, u.name unit_name, i.fg_material_id
     FROM project_items i JOIN projects p ON p.id=i.project_id LEFT JOIN units u ON u.id=i.unit_id
-    WHERE i.active=1 AND (EXISTS (SELECT 1 FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=i.id AND d.status='posted' AND d.date<=?) OR EXISTS (SELECT 1 FROM contract_qtys c WHERE c.item_id=i.id)) ${w} ORDER BY p.name, i.name`, end, ...pp);
+    WHERE i.active=1 AND (EXISTS (SELECT 1 FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=i.id AND d.status='posted' AND d.date<=?) OR EXISTS (SELECT 1 FROM contract_qtys c WHERE c.item_id=i.id) OR COALESCE(i.qty,0)>0) ${w} ORDER BY p.name, i.name`, end, ...pp);
   const wh = await fgWarehouse(); const out = [];
   const siteName = new Map((await all('SELECT id, name FROM sites')).map((x) => [x.id, x.name]));
   for (const it of items) {
@@ -653,6 +662,7 @@ export async function quantitiesReport(month, projectId = null) {
     const sites = (await all(`SELECT DISTINCT COALESCE(d.site_id,0) s FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?
       UNION SELECT DISTINCT COALESCE(d.site_id,0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?
       UNION SELECT DISTINCT COALESCE(site_id,0) FROM contract_qtys WHERE item_id=?`, it.item_id, end, it.item_id, end, it.item_id)).map((x) => Number(x.s)).sort((a, b) => a - b);
+    if (!sites.length) sites.push(0);
     const stockAll = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
     for (const sid of sites) {
       const inMonth = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND substr(d.date,1,7)=? AND COALESCE(d.site_id,0)=?`, it.item_id, month, sid);
@@ -662,7 +672,10 @@ export async function quantitiesReport(month, projectId = null) {
       const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id JOIN delivery_note_lines nl ON nl.id=cl.delivery_line_id JOIN delivery_notes n ON n.id=nl.note_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=? AND COALESCE(n.site_id,0)=?`, it.item_id, end, sid);
       // رصيد المخزن مش متتبّع بالموقع: لو البند في موقع واحد بنعرض الرصيد الفعلي، ولو في أكتر من موقع بنعرض (المنتج − المسلّم) لكل موقع
       const cq = await get('SELECT SUM(qty) q, COUNT(*) n FROM contract_qtys WHERE item_id=? AND COALESCE(site_id,0)=?', it.item_id, sid);
-      const contract = Number(cq?.n) > 0 ? num(cq.q) : null;
+      // المطلوب: من «العقود والكميات المطلوبة»؛ ولو البند مالوش كمية هناك والمشروع بدون مواقع بنستخدم كمية المقايسة (بنود المشروعات)
+      const anyContract = Number(await val('SELECT COUNT(*) FROM contract_qtys WHERE item_id=?', it.item_id)) > 0;
+      const projHasSites = Number(await val('SELECT COUNT(*) FROM sites WHERE project_id=? AND active=1', it.project_id)) > 0;
+      const contract = Number(cq?.n) > 0 ? num(cq.q) : (!anyContract && !projHasSites && !sid && it.boq_qty !== null && it.boq_qty !== undefined ? num(it.boq_qty) : null);
       const stock = sites.length === 1 ? stockAll : toDate - delivered;
       out.push({ ...it, site_id: sid || null, site_name: sid ? (siteName.get(sid) || '') : '', contract_qty: contract === null ? null : r4(contract), in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
         remaining: remainingOf(contract, toDate) });

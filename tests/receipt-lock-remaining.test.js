@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
 const { ALL_KEYS } = await import('../server/lib/perms.js');
-const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys } = await import('../server/lib/phase3.js');
+const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys, contractsOverview } = await import('../server/lib/phase3.js');
 const U = { id: 1, username: 'test' };
 
 // ---- 1) إذن الاستلام
@@ -72,5 +72,16 @@ const itC = await insertRow('project_items', { code: 'PI-NS', name: 'بند ج',
 await saveContractQtys(prj2, [{ item_id: itC, qty: 30 }], U);
 ok((await itemsRemaining(prj2))[itC] === 30, 'مشروع بدون مواقع: الباقي = المطلوب');
 await thrown(() => saveContractQtys(prj2, [{ item_id: itA, qty: 1 }], U), /لا يخص/, 'بند من مشروع تاني مرفوض');
+
+// ---- 5) كمية المقايسة (بنود المشروعات) تظهر كمطلوب لو مفيش عقود
+const prj3 = await insertRow('projects', { code: 'P-BOQ', name: 'مشروع مقايسة' }, ['code', 'name']);
+const itD = await insertRow('project_items', { code: 'PI-BOQ', name: 'بند مقايسة', project_id: prj3, unit_id: unit, area_m2: 1, qty: 80 }, ['code', 'name', 'project_id', 'unit_id', 'area_m2', 'qty']);
+ok((await itemsRemaining(prj3))[itD] === 80, 'الباقي للتصنيع بيستخدم كمية المقايسة لو مفيش عقود');
+const q5 = (await quantitiesReport('2026-11', prj3)).find((x) => x.item_id === itD);
+ok(q5 && q5.contract_qty === 80 && q5.remaining === 80, 'صفحة الكميات: بند المقايسة بيظهر بمطلوبه حتى من غير إنتاج');
+await saveContractQtys(prj3, [{ item_id: itD, qty: 60 }], U);
+ok((await itemsRemaining(prj3))[itD] === 60, 'كمية العقد بتغلب كمية المقايسة');
+const ov = await contractsOverview(prj3);
+ok(ov.boq[itD] === 80 && ov.rows.length === 1 && Array.isArray(ov.stats), 'نظرة عامة العقود: المقايسة + الكميات + الموقف');
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

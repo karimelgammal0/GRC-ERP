@@ -285,7 +285,7 @@ export async function masterRouter() {
     if (!rows.length) throw new AppError('مفيش بنود في الملف');
     if (errors.length) throw new AppError(`في ${errors.length} خطأ — لم يتم رفع أي بند:\n` + errors.slice(0, 15).join('\n') + (errors.length > 15 ? '\n…' : ''));
     const M = MASTERS.project_items;
-    await tx(async () => { for (const o of rows) await insertRow(M.table, { ...o, code: await nextNo(M.seq) }, allowed(M)); });
+    await tx(async () => { for (const o of rows) await insertRow(M.table, { ...o, code: await nextNo(M.seq) }, [...allowed(M), 'qty']); });   // «الكمية» في المقايسة بتتخزّن كمية المقايسة للبند
     await audit(req.user, 'import', M.table, 0, { count: rows.length });
     res.json({ count: rows.length, message: `تم رفع ${rows.length} بند` });
   });
