@@ -100,8 +100,8 @@ input.ro, select.ro { background: #f1efe8; color: var(--ink2); }
 .fld small { color: var(--ink2); font-size: 12px; }
 .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px; }
 .filters .fgrid { flex: 1; min-width: 280px; }
-.combo { position: relative; } .combo .combo-in { padding-inline-end: 26px; } .combo-caret { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); color: var(--ink2); cursor: pointer; font-size: 13px; user-select: none; } .combo-list { position: absolute; z-index: 60; inset-inline: 0; top: 100%; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid var(--brand); border-radius: 7px; box-shadow: var(--shadow); }
-.combo .opt { padding: 6px 10px; cursor: pointer; font-size: 13.5px; } .combo .opt b { color: var(--brand-d); font-variant-numeric: tabular-nums; }
+.combo { position: relative; } .combo .combo-in { padding-inline-end: 26px; } .combo-caret { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); color: var(--ink2); cursor: pointer; font-size: 13px; user-select: none; } .combo-list { position: absolute; z-index: 60; inset-inline: 0; top: 100%; max-height: 260px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; text-align: start; background: #fff; border: 1px solid var(--brand); border-radius: 7px; box-shadow: var(--shadow); }
+.combo .opt { padding: 6px 10px; cursor: pointer; font-size: 13.5px; white-space: normal; overflow-wrap: anywhere; text-align: start; } .combo .opt b { color: var(--brand-d); font-variant-numeric: tabular-nums; }
 .combo .opt:hover, .combo .opt.hi { background: var(--brand-l); } .combo .opt.none, .combo .opt.empty { color: var(--ink2); }
 
 /* ---- مستندات ---- */

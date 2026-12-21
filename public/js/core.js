@@ -91,17 +91,23 @@ export function combo({ list, value, onChange, filter, placeholder = 'ابحث �
   let cur = value ? Number(value) : null;
   const input = h('input.combo-in', { type: 'text', placeholder, autocomplete: 'off' });
   const box = h('div.combo-list'); box.style.display = 'none';
-  const caret = h('span.combo-caret', { onmousedown: (e) => { e.preventDefault(); if (box.style.display === 'block') box.style.display = 'none'; else { typed = false; hi = 0; input.focus(); render(); } } }, '▾');
+  const caret = h('span.combo-caret', { onmousedown: (e) => { e.preventDefault(); if (box.style.display === 'block') box.style.display = 'none'; else { input.focus(); if (box.style.display !== 'block') { typed = false; hi = 0; render(); } } } }, '▾');
   const wrap = h('div.combo', input, caret, box);
   const show = (id) => { const x = getItems().find((i) => i.id === id) || (L[list] || []).find((i) => i.id === id); input.value = x ? codeName(x) : ''; };
   show(cur);
-  let hi = 0, shown = [], typed = false;
+  let hi = 0, shown = [], typed = false, more = 0;
+  // تطبيع عربي للبحث: همزات/تاء مربوطة/ياء + أرقام هندية + تشكيل، وكل كلمة مكتوبة لازم تتلاقى في الكود أو الاسم
+  const norm = (t) => String(t ?? '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const LIMIT = 100;
   const render = () => {
-    const q = typed ? input.value.trim().toLowerCase() : '';
-    shown = getItems().filter((x) => !q || `${x.code} ${x.name}`.toLowerCase().includes(q)).slice(0, 60);
+    const words = typed ? norm(input.value).split(/\s+/).filter(Boolean) : [];
+    const all = getItems().filter((x) => { if (!words.length) return true; const hay = norm(`${x.code} ${x.name} ${x.sub || ''}`); return words.every((w) => hay.includes(w)); });
+    shown = all.slice(0, LIMIT); more = all.length - shown.length;
+    if (hi > shown.length - 1) hi = Math.max(0, shown.length - 1);
     box.replaceChildren(...(allowEmpty ? [h('div.opt.empty', { onmousedown: (e) => { e.preventDefault(); pick(null); } }, '— بدون —')] : []),
       ...shown.map((x, i) => h('div.opt' + (i === hi ? '.hi' : ''), { onmousedown: (e) => { e.preventDefault(); pick(x.id); } }, h('b', x.code), ' ', x.name, x.sub ? h('small', ' ' + x.sub) : null)),
-      shown.length ? null : h('div.opt.none', 'لا نتائج'));
+      shown.length ? null : h('div.opt.none', 'لا نتائج'),
+      more > 0 ? h('div.opt.none', `+${more} نتيجة كمان — اكتب أكتر عشان تضيّق البحث`) : null);
     box.style.display = 'block';
     // جوه جدول بيتحرك بالعرض (lines-scroll) القايمة بتتثبّت بالإحداثيات عشان متتقصش
     if (input.closest('.lines-scroll')) {
@@ -109,15 +115,25 @@ export function combo({ list, value, onChange, filter, placeholder = 'ابحث �
       Object.assign(box.style, { position: 'fixed', top: `${r.bottom + 2}px`, width: `${w}px`, insetInline: 'auto', left: `${Math.max(4, Math.min(r.right - w, window.innerWidth - w - 4))}px` });
     }
   };
+  // تحريك التظليل بالأسهم من غير ما نعيد بناء القايمة (عشان السكرول ميرجعش لفوق) ونخلّي العنصر ظاهر
+  const setHi = (n) => {
+    hi = Math.max(0, Math.min(n, shown.length - 1));
+    const opts = box.querySelectorAll('.opt:not(.empty):not(.none)');
+    opts.forEach((o, i) => o.classList.toggle('hi', i === hi));
+    opts[hi]?.scrollIntoView({ block: 'nearest' });
+  };
   const pick = (id) => { cur = id; show(id); box.style.display = 'none'; onChange?.(id); };
-  input.addEventListener('focus', () => { input.select(); typed = false; hi = 0; render(); });
+  // وقت الفتح: الحقل يتفضّى (واسم البند الحالي يظهر كـ placeholder) عشان اللي تكتبه يبقى بحث مباشر
+  input.addEventListener('focus', () => { typed = false; hi = 0; const curLabel = input.value; input.placeholder = curLabel || placeholder; input.value = ''; render(); });
   input.addEventListener('input', () => { typed = true; hi = 0; render(); });
-  input.addEventListener('blur', () => { box.style.display = 'none'; show(cur); });
-  window.addEventListener('scroll', () => { if (box.style.position === 'fixed') box.style.display = 'none'; }, true);
+  input.addEventListener('blur', () => { box.style.display = 'none'; input.placeholder = placeholder; show(cur); });
+  // السكرول/السحب جوه القايمة نفسها ميقفلهاش (كان السبب إن السكرول بالماوس مش شغال)
+  box.addEventListener('mousedown', (e) => e.preventDefault());
+  window.addEventListener('scroll', (e) => { if (e.target instanceof Node && box.contains(e.target)) return; if (box.style.position === 'fixed') box.style.display = 'none'; }, true);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { hi = Math.min(hi + 1, shown.length - 1); render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { hi = Math.max(hi - 1, 0); render(); e.preventDefault(); }
-    else if (e.key === 'Enter') { if (shown[hi]) { pick(shown[hi].id); e.preventDefault(); } }
+    if (e.key === 'ArrowDown') { if (box.style.display !== 'block') render(); else setHi(hi + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { setHi(hi - 1); e.preventDefault(); }
+    else if (e.key === 'Enter') { if (box.style.display === 'block' && shown[hi]) { pick(shown[hi].id); e.preventDefault(); } }
     else if (e.key === 'Escape') { box.style.display = 'none'; }
   });
   wrap.get = () => cur; wrap.set = (v) => { cur = v ? Number(v) : null; show(cur); };
