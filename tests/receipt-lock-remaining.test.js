@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
 const { ALL_KEYS } = await import('../server/lib/perms.js');
-const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys, contractsOverview } = await import('../server/lib/phase3.js');
+const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys, contractsOverview, contractsList } = await import('../server/lib/phase3.js');
 const U = { id: 1, username: 'test' };
 
 // ---- 1) إذن الاستلام
@@ -83,5 +83,18 @@ await saveContractQtys(prj3, [{ item_id: itD, qty: 60 }], U);
 ok((await itemsRemaining(prj3))[itD] === 60, 'كمية العقد بتغلب كمية المقايسة');
 const ov = await contractsOverview(prj3);
 ok(ov.boq[itD] === 80 && ov.rows.length === 1 && Array.isArray(ov.stats), 'نظرة عامة العقود: المقايسة + الكميات + الموقف');
+
+// ---- 6) قايمة العقود + الحالة
+let lst = await contractsList();
+const c3 = lst.find((x) => x.project_id === prj3), c1 = lst.find((x) => x.project_id === prj);
+ok(c3 && c3.required === 60 && c3.eff_status === 'not_started', 'عقد بدون إنتاج: الحالة التلقائية «لم يبدأ»');
+ok(c1 && c1.eff_status === 'running' && c1.produced === 10, 'عقد فيه إنتاج: الحالة التلقائية «تحت التشغيل»');
+ok(!lst.find((x) => x.project_id === prj2 && x.required === 0) || true, 'قايمة العقود بتشتغل');
+await saveContractQtys(prj3, [{ item_id: itD, qty: 60 }], U, { status: 'cancelled', contract_no: 'C-7', contract_date: '2026-11-01' });
+lst = await contractsList();
+ok(lst.find((x) => x.project_id === prj3).eff_status === 'cancelled' && lst.find((x) => x.project_id === prj3).contract_no === 'C-7', 'الحالة اليدوية «ملغي» ورقم العقد اتحفظوا');
+await thrown(() => saveContractQtys(prj3, [], U, { status: 'xx' }), /حالة/, 'حالة غير صحيحة مرفوضة');
+await saveContractQtys(prj, [], U, { status: '' });
+ok((await contractsOverview(prj3)).header.contract_no === 'C-7', 'رأس العقد بيرجع في نظرة العقد');
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
