@@ -134,7 +134,7 @@ input.ro, select.ro { background: #f1efe8; color: var(--ink2); }
 .modal { background: #fff; border-radius: 12px; width: min(560px, 100%); box-shadow: 0 20px 60px rgba(0, 0, 0, .3); } .modal.wide { width: min(980px, 100%); }
 .modal-head { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); } .modal-head h3 { flex: 1; font-size: 17px; }
 .modal-head .x { border: none; background: none; font-size: 24px; cursor: pointer; color: var(--ink2); }
-.modal-body { padding: 18px; } .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.modal-body { padding: 18px; } .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; } .modal-foot .btn.end { margin-inline-start: auto; }
 #toasts { position: fixed; bottom: 18px; left: 18px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
 .toast { background: #223; color: #fff; padding: 10px 16px; border-radius: 9px; box-shadow: var(--shadow); max-width: 460px; transition: opacity .4s; } .toast.err { background: var(--bad); } .toast.ok { background: var(--brand-d); } .toast.out { opacity: 0; }
 

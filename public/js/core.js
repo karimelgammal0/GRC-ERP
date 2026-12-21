@@ -60,7 +60,7 @@ export function modal({ title, body, buttons = [], wide = false, onClose }) {
   const close = () => { back.remove(); onClose?.(); };
   const back = h('div.modal-back', { onmousedown: (e) => { if (e.target === back) close(); } },
     h('div.modal' + (wide ? '.wide' : ''), h('div.modal-head', h('h3', title), h('button.x', { onclick: close, title: 'إغلاق' }, '×')),
-      h('div.modal-body', body), buttons.length ? h('div.modal-foot', buttons.map((b) => h('button.btn' + (b.cls ? '.' + b.cls : ''), { onclick: async () => { try { const r = await b.onClick?.(close); if (r !== false && b.close !== false) close(); } catch (e) { toast(e.message, 'err'); } } }, b.label))) : null));
+      h('div.modal-body', body), buttons.length ? h('div.modal-foot', buttons.map((b) => h('button.btn' + (b.cls ? '.' + b.cls : '') + (b.end ? '.end' : ''), { onclick: async () => { try { const r = await b.onClick?.(close); if (r !== false && b.close !== false) close(); } catch (e) { toast(e.message, 'err'); } } }, b.label))) : null));
   document.body.append(back);
   const first = back.querySelector('input,select,textarea'); first?.focus();
   return { close, el: back };
