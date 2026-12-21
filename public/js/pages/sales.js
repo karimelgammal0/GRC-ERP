@@ -35,6 +35,12 @@ const quickAddItem = (ctx) => {
     ctx.setLines(next); toast(`تمت إضافة البند «${created.name}»`);
   } }] });
 };
+// الباقي للتصنيع لكل بند (قبل السجل الحالي) — بيتحمّل من السيرفر عند اختيار المشروع أو فتح السجل
+const loadRemaining = async (ctx) => {
+  const pid = ctx.header.project_id; ctx.remaining = null;
+  if (pid) { try { ctx.remaining = await GET('/doc/production_log/remaining', { project_id: pid, exclude: ctx.doc?.id || '' }); } catch { ctx.remaining = null; } }
+  if (Number(ctx.header.project_id) === Number(pid)) ctx.setLines(ctx.lines);
+};
 export const productionLogPage = docScreen({ perm: 'production.log', lockable: true, type: 'production_log', title: 'سجل الإنتاج التام', noun: 'سجل إنتاج', newLabel: 'تسجيل إنتاج جديد', nextNoKey: 'production_log',
   note: 'سجّل هنا كميات المنتج التام اللي خلصت في اليوم. القيمة مش بتتحدد هنا — بتتحدد في آخر الشهر من «تكاليف مشروعات» (سعر المتر + قوالب + مباشر + غير مباشر) وبعدها بيدخل مخزن المنتجات التامة. السجل اللي حالته «مسودة» (مثلاً مستورد من شيت متابعة) لسه مش داخل في حسابات الإنتاج لحد ما يُعتمد.',
   filters: [{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }],
@@ -48,11 +54,13 @@ export const productionLogPage = docScreen({ perm: 'production.log', lockable: t
   editor: {
     cols: 3, rebuildOn: ['project_id'],
     header: (ctx) => [dateF, prjF, sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, req: 1, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) }, { ...notesF }].filter(Boolean),
-    onHeader: (k, v, ctx) => { if (k === 'project_id') { const ss = sitesOf(v); ctx.header.site_id = ss.length === 1 ? ss[0].id : null; ctx.setLines([{}]); } },
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { const ss = sitesOf(v); ctx.header.site_id = ss.length === 1 ? ss[0].id : null; ctx.setLines([{}]); loadRemaining(ctx); } },
+    onOpen: (ctx) => loadRemaining(ctx),
     tools: [{ label: '＋ بند جديد في المشروع', run: quickAddItem }],
     lines: { blank: () => ({}), cols: [
       { k: 'item_id', l: 'البند', t: 'fk', ref: 'project_items', req: 1, combo: true, w: '40%', filter: (x, l, ctx) => itemsOfPrj(ctx)(x), onChange: (v, l, ctx) => ctx.setLines(ctx.lines) },
       { l: 'الوحدة', calc: (l) => unitOfItem(l.item_id), w: '80px' },
+      { l: 'الباقي للتصنيع', calc: (l, ctx) => (l.item_id && ctx.remaining ? (ctx.remaining[l.item_id] ?? 0) : ''), fmt: (v) => (v === '' ? '' : fq(v)), w: '130px' },
       { k: 'qty', l: 'الكمية (قطعة)', t: 'number', w: '130px' },
       { l: 'م² للقطعة', calc: (l) => (itemOf(l.item_id)?.area_m2 ? fq(itemOf(l.item_id).area_m2) : '⚠ حدّد المتر في بنود المشروعات'), w: '150px' },
       { l: 'الأمتار', calc: (l) => Number(l.qty || 0) * Number(itemOf(l.item_id)?.area_m2 || 0), fmt: (v) => fq(v), w: '110px' }] },

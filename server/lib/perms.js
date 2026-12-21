@@ -14,7 +14,7 @@ const P = (id, title, actions = []) => ({ id, title, actions });
 export const CATALOG = [
   { id: 'dashboard', title: 'لوحة التحكم', pages: [P('home', 'نظرة عامة')] },
   { id: 'purchases', title: 'المشتريات', pages: [
-    P('requests', 'طلبات الشراء', [...DOC, ['close', 'إغلاق']]), P('orders', 'أوامر التوريد', [...DOC, ['close', 'إغلاق الأمر']]), P('receipts', 'إذن استلام مواد', DOC), P('invoices', 'فواتير الشراء', DOC),
+    P('requests', 'طلبات الشراء', [...DOC, ['close', 'إغلاق']]), P('orders', 'أوامر التوريد', [...DOC, ['close', 'إغلاق الأمر']]), P('receipts', 'إذن استلام مواد', [...DOC, ['reopen', 'إعادة فتح إذن استلام معتمد للتعديل']]), P('invoices', 'فواتير الشراء', DOC),
     P('returns', 'مرتجعات الشراء', DOC), P('supplier-statement', 'كشف حساب مورد'), P('supplier-balances', 'أرصدة الموردين')] },
   { id: 'inventory', title: 'المخازن', pages: [
     P('issues', 'صرف للإنتاج والتشغيل', [...DOC, ['add_item', 'إضافة بند مشروع من الشاشة'], ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('site-transfers', 'تحويلات المواقع', [...DOC, ['reopen', 'إعادة فتح إذن معتمد للتعديل']]), P('returns', 'مرتجع للمخزن', DOC), P('adjustments', 'جرد وتسويات', DOC),
@@ -45,7 +45,7 @@ export const ALL_KEYS = CATALOG.flatMap((m) => m.pages.flatMap((p) => [`${m.id}.
 const ALL_SET = new Set(ALL_KEYS);
 
 // كانت للمدير فقط في النظام القديم — مبتتمنحش تلقائياً للمستخدم القديم
-const LEGACY_EXCLUDE = new Set(['settings.general.edit', 'settings.opening.edit', 'settings.opening.lock', 'settings.opening.unlock', 'accounts.sequences.edit', 'accounts.chart.import', 'accounts.account-links.edit', 'inventory.issues.add_item', 'inventory.issues.reopen', 'inventory.site-transfers.reopen', 'hr.labor.reopen', 'hr.payroll.reopen', 'hr.labor-advances.reopen', 'hr.external-advances.reopen']);
+const LEGACY_EXCLUDE = new Set(['settings.general.edit', 'settings.opening.edit', 'settings.opening.lock', 'settings.opening.unlock', 'accounts.sequences.edit', 'accounts.chart.import', 'accounts.account-links.edit', 'inventory.issues.add_item', 'inventory.issues.reopen', 'inventory.site-transfers.reopen', 'purchases.receipts.reopen', 'hr.labor.reopen', 'hr.payroll.reopen', 'hr.labor-advances.reopen', 'hr.external-advances.reopen']);
 
 export function userPerms(u) {
   if (!u) return new Set();

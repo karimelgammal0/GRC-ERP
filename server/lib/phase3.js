@@ -597,6 +597,16 @@ export async function backfillProductionStock() {
   return logs.length;
 }
 
+/** المتبقي للتصنيع = الكمية التعاقدية − المنتج المعتمد. الكمية التعاقدية هتيجي من تبويب العقود لاحقاً؛ لحد وقتها بتتحسب صفر (المتبقي = −المنتج) */
+export const remainingOf = (contractQty, produced) => r4(num(contractQty) - num(produced));
+/** الباقي للتصنيع لكل بند نشط في المشروع (من سجلات الإنتاج المعتمدة، من غير السجل الحالي لو بيتعدّل) */
+export async function itemsRemaining(projectId, excludeLogId = null) {
+  const rows = await all(`SELECT i.id item_id, COALESCE((SELECT SUM(l.qty) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id
+      WHERE l.item_id=i.id AND d.status='posted' AND d.id<>?),0) produced
+    FROM project_items i WHERE i.project_id=? AND i.active=1`, excludeLogId || 0, projectId);
+  return Object.fromEntries(rows.map((x) => [x.item_id, remainingOf(null, x.produced)]));
+}
+
 /** كميات الإنتاج التام: المطلوب (تعاقدي) / منتج في الشهر / منتج حتى الآن / مسلّم / مستخلص / رصيد المخزن */
 export async function quantitiesReport(month, projectId = null) {
   if (!MONTH_RE.test(month || '')) throw new AppError('الشهر غير صحيح (YYYY-MM)');
@@ -614,7 +624,7 @@ export async function quantitiesReport(month, projectId = null) {
     const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=?`, it.item_id, end);
     const stock = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
     out.push({ ...it, contract_qty: null, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
-      remaining: r4(0 - toDate) });   // الكمية التعاقدية هتيجي من تبويب العقود لاحقاً؛ لحد وقتها المتبقي = −المنتج
+      remaining: remainingOf(null, toDate) });
   }
   return out;
 }

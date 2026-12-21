@@ -88,7 +88,7 @@ export const ordersPage = docScreen({ perm: 'purchases.orders',
 });
 
 // ---------------- إذن الاستلام ----------------
-export const receiptsPage = docScreen({ perm: 'purchases.receipts',
+export const receiptsPage = docScreen({ perm: 'purchases.receipts', lockable: true,
   print: (doc) => printSheet({ title: 'إذن استلام', no: doc.no, date: doc.date,
     meta: [['المورد', nameOf('suppliers', doc.supplier_id)], ['المخزن', nameOf('warehouses', doc.warehouse_id)], ['مرجع المورد', doc.supplier_ref], ['نوع الشراء', doc.payment_type === 'cash' ? 'نقدي' : 'آجل'], doc.payment_type === 'cash' ? ['الدفع من', nameOf('treasuries', doc.treasury_id) || nameOf('custodians', doc.custodian_id)] : null].filter(Boolean),
     cols: ['الصنف', 'الوحدة', 'الكمية المستلمة', 'السعر', 'الإجمالي', 'ملاحظة'], rows: lineRows(doc, true), totals: [['إجمالي قيمة الاستلام', fmt((doc.lines || []).reduce((s, l) => s + l.qty * l.unit_price, 0))]], notes: doc.notes, module: 'purchases', by: doc.created_by_name, sign: ['أمين المخزن', 'المورد / المندوب', 'مدير المشتريات'] }),
