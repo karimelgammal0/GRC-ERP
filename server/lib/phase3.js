@@ -615,16 +615,24 @@ export async function quantitiesReport(month, projectId = null) {
     FROM project_items i JOIN projects p ON p.id=i.project_id LEFT JOIN units u ON u.id=i.unit_id
     WHERE i.active=1 AND (EXISTS (SELECT 1 FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=i.id AND d.status='posted' AND d.date<=?)) ${w} ORDER BY p.name, i.name`, end, ...pp);
   const wh = await fgWarehouse(); const out = [];
+  const siteName = new Map((await all('SELECT id, name FROM sites')).map((x) => [x.id, x.name]));
   for (const it of items) {
     const q = async (sql, ...a) => num(await val(sql, ...a));
-    const inMonth = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND substr(d.date,1,7)=?`, it.item_id, month);
-    const toDate = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);
-    const delivered = await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end)
-      - await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_return_lines l JOIN delivery_returns d ON d.id=l.return_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end);   // صافي المسلّم بعد المرتجعات
-    const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=?`, it.item_id, end);
-    const stock = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
-    out.push({ ...it, contract_qty: null, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
-      remaining: remainingOf(null, toDate) });
+    // المواقع اللي ليها إنتاج أو تسليم على البند (0 = من غير موقع) — كل موقع بسطر مستقل
+    const sites = (await all(`SELECT DISTINCT COALESCE(d.site_id,0) s FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?
+      UNION SELECT DISTINCT COALESCE(d.site_id,0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=?`, it.item_id, end, it.item_id, end)).map((x) => Number(x.s)).sort((a, b) => a - b);
+    const stockAll = it.fg_material_id ? num((await stockAsOf(wh, it.fg_material_id, end)).qty) : 0;
+    for (const sid of sites) {
+      const inMonth = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND substr(d.date,1,7)=? AND COALESCE(d.site_id,0)=?`, it.item_id, month, sid);
+      const toDate = await q(`SELECT COALESCE(SUM(l.qty),0) FROM production_log_lines l JOIN production_logs d ON d.id=l.log_id WHERE l.item_id=? AND d.status='posted' AND d.date<=? AND COALESCE(d.site_id,0)=?`, it.item_id, end, sid);
+      const delivered = await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_note_lines l JOIN delivery_notes d ON d.id=l.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=? AND COALESCE(d.site_id,0)=?`, it.item_id, end, sid)
+        - await q(`SELECT COALESCE(SUM(l.qty),0) FROM delivery_return_lines l JOIN delivery_returns d ON d.id=l.return_id JOIN delivery_note_lines nl ON nl.id=l.delivery_line_id JOIN delivery_notes n ON n.id=nl.note_id WHERE l.item_id=? AND d.status='posted' AND d.date<=? AND COALESCE(n.site_id,0)=?`, it.item_id, end, sid);   // صافي المسلّم بعد المرتجعات
+      const certified = await q(`SELECT COALESCE(SUM(cl.qty),0) FROM client_certificate_lines cl JOIN client_certificates c ON c.id=cl.cert_id JOIN delivery_note_lines nl ON nl.id=cl.delivery_line_id JOIN delivery_notes n ON n.id=nl.note_id WHERE cl.item_id=? AND c.status='posted' AND c.date<=? AND COALESCE(n.site_id,0)=?`, it.item_id, end, sid);
+      // رصيد المخزن مش متتبّع بالموقع: لو البند في موقع واحد بنعرض الرصيد الفعلي، ولو في أكتر من موقع بنعرض (المنتج − المسلّم) لكل موقع
+      const stock = sites.length === 1 ? stockAll : toDate - delivered;
+      out.push({ ...it, site_id: sid || null, site_name: sid ? (siteName.get(sid) || '') : '', contract_qty: null, in_month: r4(inMonth), meters_month: r4(inMonth * num(it.area_m2)), to_date: r4(toDate), delivered: r4(delivered), certified: r4(certified), stock: r4(stock), uncosted: r4(toDate - stock - delivered),
+        remaining: remainingOf(null, toDate) });
+    }
   }
   return out;
 }

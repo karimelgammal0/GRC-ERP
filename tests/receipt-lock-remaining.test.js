@@ -44,4 +44,14 @@ ok(rem[itA] === 0, 'عند تعديل السجل نفسه بيتستبعد من 
 const q = await quantitiesReport('2026-11', prj);
 ok(q.find((x) => x.item_id === itA).remaining === -10, 'صفحة الكميات لسه بتطلّع نفس المتبقي');
 
+// ---- 3) صفحة الكميات بالموقع
+const siteA = await insertRow('sites', { code: 'S-A', name: 'موقع أ', project_id: prj }, ['code', 'name', 'project_id']);
+const siteB = await insertRow('sites', { code: 'S-B', name: 'موقع ب', project_id: prj }, ['code', 'name', 'project_id']);
+await saveDoc('production_log', { date: '2026-11-16', project_id: prj, site_id: siteA, lines: [{ item_id: itA, qty: 4 }] }, null, U);
+await saveDoc('production_log', { date: '2026-11-17', project_id: prj, site_id: siteB, lines: [{ item_id: itA, qty: 6 }] }, null, U);
+const q2 = (await quantitiesReport('2026-11', prj)).filter((x) => x.item_id === itA);
+ok(q2.length === 3, 'البند اتقسم لسطر لكل موقع (من غير موقع + أ + ب)');
+ok(q2.find((x) => x.site_id === siteA)?.to_date === 4 && q2.find((x) => x.site_id === siteB)?.to_date === 6 && q2.find((x) => !x.site_id)?.to_date === 10, 'إنتاج كل موقع منفصل');
+ok(q2.find((x) => x.site_id === siteA)?.site_name === 'موقع أ', 'اسم الموقع بيرجع في الصف');
+
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

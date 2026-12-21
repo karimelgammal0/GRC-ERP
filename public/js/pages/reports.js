@@ -223,7 +223,7 @@ export async function productionQtyPage(root) {
     const rows = await GET('/reports/quantities', v);
     host.replaceChildren(h('div.kpis', kpi('قطع منتجة في الشهر', fq(rows.reduce((s, r) => s + r.in_month, 0))), kpi('أمتار الشهر', fq(rows.reduce((s, r) => s + r.meters_month, 0))), kpi('رصيد مخزن التام', fq(rows.reduce((s, r) => s + r.stock, 0)))),
       table({ name: 'كميات-الإنتاج-التام', rows, empty: 'لا يوجد إنتاج تام',
-        cols: [{ k: 'project_name', l: 'المشروع' }, { k: 'name', l: 'البند', render: (r) => h('b', r.name) }, { k: 'unit_name', l: 'الوحدة' }, { k: 'contract_qty', l: 'المطلوب', num: true, fmt: (n) => (n === null ? '' : fq(n)) },
+        cols: [{ k: 'project_name', l: 'المشروع' }, { k: 'site_name', l: 'الموقع' }, { k: 'name', l: 'البند', render: (r) => h('b', r.name) }, { k: 'unit_name', l: 'الوحدة' }, { k: 'contract_qty', l: 'المطلوب', num: true, fmt: (n) => (n === null ? '' : fq(n)) },
           { k: 'in_month', l: 'منتج في الشهر', num: true, fmt: (n) => fq(n) }, { k: 'to_date', l: 'منتج حتى الآن', num: true, fmt: (n) => fq(n) }, { k: 'remaining', l: 'المتبقي من المطلوب', num: true, fmt: (n) => (n === null ? '' : fq(n)) },
           { k: 'delivered', l: 'مسلّم', num: true, fmt: (n) => fq(n) }, { k: 'certified', l: 'مستخلص', num: true, fmt: (n) => fq(n) }, { k: 'stock', l: 'رصيد المخزن', num: true, fmt: (n) => fq(n) }, { k: 'meters_month', l: 'أمتار الشهر', num: true, fmt: (n) => fq(n) }] }));
   }, { month: today().slice(0, 7) });
