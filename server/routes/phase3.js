@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { can } from '../lib/perms.js';
-import { AppError } from '../db.js';
+import { all, AppError } from '../db.js';
 import * as P3 from '../lib/phase3.js';
 
 /** مساعدات شاشات المرحلة 3 (قراءة فقط): كميات الإنتاج، الرصيد المتاح للتسليم، بنود التسليم المتاحة للمستخلص */
 export function phase3Router() {
   const r = Router();
   const need = (req, ...keys) => { if (!can(req.user, keys)) throw new AppError('ليس لديك صلاحية', 403); };
+  // العقود والكميات المطلوبة لكل مشروع (بند × موقع)
+  r.get('/contracts', async (req, res) => { need(req, 'production.contracts'); res.json(await P3.getContractQtys(Number(req.query.project_id))); });
+  r.put('/contracts', async (req, res) => { need(req, 'production.contracts.edit'); res.json(await P3.saveContractQtys(Number(req.body.project_id), req.body.rows, req.user)); });
   r.get('/availability', async (req, res) => { need(req, 'sales.deliveries', 'production.fg-stock'); res.json(await P3.fgAvailability(Number(req.query.project_id), req.query.date || null)); });
   // مستخلصات العميل المفتوحة للتحصيل (المتبقي > 0) — لسطر المقبوضات في سند القبض
   r.get('/open-certificates', async (req, res) => { need(req, ['finance.other.create', 'finance.other.edit', 'finance.other']); res.json(await all(`SELECT c.id, c.no, c.date, c.net, c.paid_amount, c.net-c.paid_amount remaining, c.project_id, p.name project_name FROM client_certificates c JOIN projects p ON p.id=c.project_id WHERE c.client_id=? AND c.status='posted' AND (c.net-c.paid_amount>0.004 OR c.id=?) ORDER BY c.date, c.id`, Number(req.query.client_id) || 0, Number(req.query.include) || 0)); });

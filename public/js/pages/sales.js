@@ -1,7 +1,7 @@
 // ============================================================
 //  المرحلة 3: الإنتاج التام ← التسليم للعميل ← المستخلص
 // ============================================================
-import { h, GET, POST, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can, payStatus } from '../core.js';
+import { h, GET, POST, PUT, fieldInput, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can, payStatus } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const itemOf = (id) => byId('project_items', id);
@@ -38,7 +38,7 @@ const quickAddItem = (ctx) => {
 // الباقي للتصنيع لكل بند (قبل السجل الحالي) — بيتحمّل من السيرفر عند اختيار المشروع أو فتح السجل
 const loadRemaining = async (ctx) => {
   const pid = ctx.header.project_id; ctx.remaining = null;
-  if (pid) { try { ctx.remaining = await GET('/doc/production_log/remaining', { project_id: pid, exclude: ctx.doc?.id || '' }); } catch { ctx.remaining = null; } }
+  if (pid) { try { ctx.remaining = await GET('/doc/production_log/remaining', { project_id: pid, site_id: ctx.header.site_id || '', exclude: ctx.doc?.id || '' }); } catch { ctx.remaining = null; } }
   if (Number(ctx.header.project_id) === Number(pid)) ctx.setLines(ctx.lines);
 };
 export const productionLogPage = docScreen({ perm: 'production.log', lockable: true, type: 'production_log', title: 'سجل الإنتاج التام', noun: 'سجل إنتاج', newLabel: 'تسجيل إنتاج جديد', nextNoKey: 'production_log',
@@ -54,7 +54,7 @@ export const productionLogPage = docScreen({ perm: 'production.log', lockable: t
   editor: {
     cols: 3, rebuildOn: ['project_id'],
     header: (ctx) => [dateF, prjF, sitesOf(ctx.header.project_id).length > 0 && { k: 'site_id', l: 'الموقع', t: 'fk', ref: 'sites', combo: true, req: 1, filter: (x) => Number(x.project_id) === Number(ctx.header.project_id) }, { ...notesF }].filter(Boolean),
-    onHeader: (k, v, ctx) => { if (k === 'project_id') { const ss = sitesOf(v); ctx.header.site_id = ss.length === 1 ? ss[0].id : null; ctx.setLines([{}]); loadRemaining(ctx); } },
+    onHeader: (k, v, ctx) => { if (k === 'project_id') { const ss = sitesOf(v); ctx.header.site_id = ss.length === 1 ? ss[0].id : null; ctx.setLines([{}]); loadRemaining(ctx); } else if (k === 'site_id') loadRemaining(ctx); },
     onOpen: (ctx) => loadRemaining(ctx),
     tools: [{ label: '＋ بند جديد في المشروع', run: quickAddItem }],
     lines: { blank: () => ({}), cols: [
@@ -203,6 +203,39 @@ export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'c
     totals: (ctx) => { const n = certNums(ctx); return [...(Number(ctx.header.mold_amount) ? [['كارت القوالب', fmt(ctx.header.mold_amount)]] : []), ['إجمالي المستخلص', fmt(n.gross)], ['الخصومات', fmt(n.ded)], ['الإضافات', fmt(n.add)], ['صافي المستخلص', fmt(n.net), 'big']]; },
   },
 });
+
+// ---------------- العقود والكميات المطلوبة ----------------
+export async function contractsPage(root) {
+  const host = h('div'); const canEdit = can('production.contracts.edit');
+  const run = async (v) => {
+    const pid = Number(v.project_id);
+    if (!pid) { host.replaceChildren(h('div.empty-state', 'اختر المشروع لعرض كمياته المطلوبة')); return; }
+    const sites = sitesOf(pid); const hasSites = sites.length > 0;
+    let rows = (await GET('/p3/contracts', { project_id: pid })).map((r) => ({ site_id: r.site_id, item_id: r.item_id, qty: r.qty, notes: r.notes }));
+    const draw = () => {
+      const tb = h('tbody', rows.map((r, i) => h('tr',
+        hasSites ? h('td', fieldInput({ t: 'fk', ref: 'sites', combo: true, req: 1, readonly: !canEdit, filter: (x) => Number(x.project_id) === pid, onChange: (x) => { r.site_id = x; } }, r.site_id)) : null,
+        h('td', { style: { minWidth: '260px' } }, fieldInput({ t: 'fk', ref: 'project_items', combo: true, req: 1, readonly: !canEdit, filter: (x) => x.active !== 0 && Number(x.project_id) === pid, onChange: (x) => { r.item_id = x; draw(); } }, r.item_id)),
+        h('td.ro', unitOfItem(r.item_id)),
+        h('td', fieldInput({ t: 'number', min: 0, readonly: !canEdit, onChange: (x) => { r.qty = x; sum.textContent = fq(rows.reduce((s, y) => s + (Number(y.qty) || 0), 0)); } }, r.qty)),
+        h('td', fieldInput({ t: 'text', readonly: !canEdit, onChange: (x) => { r.notes = x; } }, r.notes)),
+        canEdit ? h('td', h('button.del', { title: 'حذف السطر', onclick: () => { rows.splice(i, 1); draw(); } }, '×')) : null)));
+      const sum = h('b', fq(rows.reduce((s, y) => s + (Number(y.qty) || 0), 0)));
+      const addAll = () => { const have = new Set(rows.map((r) => `${r.site_id || 0}:${r.item_id}`)); const items = (L.project_items || []).filter((x) => x.active !== 0 && Number(x.project_id) === pid);
+        for (const s of (hasSites ? sites : [null])) for (const it of items) if (!have.has(`${s?.id || 0}:${it.id}`)) rows.push({ site_id: s?.id || null, item_id: it.id, qty: null, notes: '' }); draw(); };
+      host.replaceChildren(
+        h('div.card', h('table.lines', h('thead', h('tr', hasSites ? h('th', 'الموقع') : null, h('th', 'البند'), h('th', 'الوحدة'), h('th', 'الكمية المطلوبة'), h('th', 'ملاحظات'), canEdit ? h('th') : null)), tb),
+          rows.length ? null : h('div.empty-state', 'لسه مفيش كميات مطلوبة للمشروع ده'),
+          h('div.totals', h('div', h('small', 'إجمالي الكمية المطلوبة'), sum))),
+        canEdit ? h('div.actions', h('button.btn', { onclick: () => { rows.push({ site_id: hasSites && sites.length === 1 ? sites[0].id : null, item_id: null, qty: null, notes: '' }); draw(); } }, '＋ سطر'),
+          h('button.btn', { onclick: addAll }, '＋ كل بنود المشروع' + (hasSites ? ' × كل المواقع' : '')),
+          h('button.btn.primary', { onclick: guard(async () => { await PUT('/p3/contracts', { project_id: pid, rows: rows.filter((r) => r.item_id) }); toast('تم حفظ الكميات المطلوبة'); run(v); }) }, 'حفظ')) : null);
+    };
+    draw();
+  };
+  const fb = filterBar([{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }], run);
+  root.replaceChildren(pageHead('العقود والكميات المطلوبة'), h('div.note', 'الكمية التعاقدية لكل بند' + ' (وكل موقع لو المشروع له مواقع). بتظهر في «كميات الإنتاج التام» كـ«المطلوب» و«المتبقي»، وفي «سجل الإنتاج» كـ«الباقي للتصنيع».'), fb, host); fb.run();
+}
 
 // ---------------- مخزن المنتجات التامة ----------------
 export async function fgStockPage(root) {

@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
 const { ALL_KEYS } = await import('../server/lib/perms.js');
-const { itemsRemaining, quantitiesReport } = await import('../server/lib/phase3.js');
+const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys } = await import('../server/lib/phase3.js');
 const U = { id: 1, username: 'test' };
 
 // ---- 1) إذن الاستلام
@@ -53,5 +53,24 @@ const q2 = (await quantitiesReport('2026-11', prj)).filter((x) => x.item_id === 
 ok(q2.length === 3, 'البند اتقسم لسطر لكل موقع (من غير موقع + أ + ب)');
 ok(q2.find((x) => x.site_id === siteA)?.to_date === 4 && q2.find((x) => x.site_id === siteB)?.to_date === 6 && q2.find((x) => !x.site_id)?.to_date === 10, 'إنتاج كل موقع منفصل');
 ok(q2.find((x) => x.site_id === siteA)?.site_name === 'موقع أ', 'اسم الموقع بيرجع في الصف');
+
+// ---- 4) العقود والكميات المطلوبة
+const thrown = async (fn, re, m) => { try { await fn(); ok(false, m + ' — expected error'); } catch (e) { ok(e instanceof AppError && re.test(e.message), m + ' — ' + e.message); } };
+await thrown(() => saveContractQtys(prj, [{ item_id: itA, qty: 5 }], U), /الموقع/, 'المشروع له مواقع: الموقع إجباري');
+await thrown(() => saveContractQtys(prj, [{ site_id: siteA, item_id: itA, qty: 5 }, { site_id: siteA, item_id: itA, qty: 6 }], U), /متكرر/, 'منع تكرار بند/موقع');
+await thrown(() => saveContractQtys(prj, [{ site_id: siteA, item_id: itA, qty: -1 }], U), /سالبة/, 'منع الكمية السالبة');
+const saved = await saveContractQtys(prj, [{ site_id: siteA, item_id: itA, qty: 50 }, { site_id: siteB, item_id: itA, qty: 20 }, { site_id: siteB, item_id: itB, qty: 7 }], U);
+ok(saved.length === 3 && (await getContractQtys(prj)).length === 3, 'اتحفظت 3 كميات');
+const rA = await itemsRemaining(prj, null, siteA); const rB = await itemsRemaining(prj, null, siteB);
+ok(rA[itA] === 46 && rB[itA] === 14 && rB[itB] === 7, 'الباقي للتصنيع = المطلوب − المنتج لكل موقع');
+const q3 = await quantitiesReport('2026-11', prj);
+const a3 = q3.find((x) => x.item_id === itA && x.site_id === siteA); const b3 = q3.find((x) => x.item_id === itB && x.site_id === siteB);
+ok(a3.contract_qty === 50 && a3.remaining === 46, 'صفحة الكميات: المطلوب والمتبقي للموقع أ');
+ok(b3 && b3.contract_qty === 7 && b3.to_date === 0 && b3.remaining === 7, 'بند له مطلوب ومفيهوش إنتاج بيظهر برضه');
+const prj2 = await insertRow('projects', { code: 'P-NS', name: 'مشروع بدون مواقع' }, ['code', 'name']);
+const itC = await insertRow('project_items', { code: 'PI-NS', name: 'بند ج', project_id: prj2, unit_id: unit, area_m2: 1 }, ['code', 'name', 'project_id', 'unit_id', 'area_m2']);
+await saveContractQtys(prj2, [{ item_id: itC, qty: 30 }], U);
+ok((await itemsRemaining(prj2))[itC] === 30, 'مشروع بدون مواقع: الباقي = المطلوب');
+await thrown(() => saveContractQtys(prj2, [{ item_id: itA, qty: 1 }], U), /لا يخص/, 'بند من مشروع تاني مرفوض');
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
