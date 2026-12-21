@@ -773,3 +773,14 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS ext_installment NUMERIC NOT NULL 
 ALTER TABLE cost_lines ADD COLUMN IF NOT EXISTS gl_account_id INTEGER;   -- سطر سند مدفوعات «حساب دليل» ولّد تكلفة: الحساب اللي اتقيّد عليه (للتوزيع غير المباشر)
 
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS admin_id INTEGER REFERENCES users(id);   -- معاينة: المدير اللي فتح الجلسة دي بصلاحيات مستخدم تاني (NULL = جلسة عادية)
+
+-- العقود والكميات المطلوبة: الكمية التعاقدية لكل بند مشروع (وموقع لو المشروع له مواقع) — بتغذّي «المطلوب/المتبقي» في كميات الإنتاج و«الباقي للتصنيع» في سجل الإنتاج
+CREATE TABLE IF NOT EXISTS contract_qtys (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  site_id INTEGER,
+  item_id INTEGER NOT NULL REFERENCES project_items(id),
+  qty NUMERIC NOT NULL DEFAULT 0, notes TEXT,
+  updated_by INTEGER, updated_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_qtys ON contract_qtys(project_id, COALESCE(site_id,0), item_id);

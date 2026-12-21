@@ -109,7 +109,7 @@ export async function docRouter() {
   r.get('/production_log/remaining', async (req, res) => {
     allow(req, 'production_log', null, null);
     const pid = Number(req.query.project_id); if (!pid) return res.json({});
-    res.json(await itemsRemaining(pid, Number(req.query.exclude) || null));
+    res.json(await itemsRemaining(pid, Number(req.query.exclude) || null, Number(req.query.site_id) || null));
   });
   r.get('/drafts', async (req, res) => {
     draftType(req, req.query.scope);
