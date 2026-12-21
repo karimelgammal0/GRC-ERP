@@ -206,7 +206,7 @@ export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'c
 
 // ---------------- العقود والكميات المطلوبة ----------------
 export async function contractsPage(root) {
-  const host = h('div'); const canEdit = can('production.contracts.edit');
+  const host = h('div'); const canEdit = can('sales.contracts.edit');
   const run = async (v) => {
     const pid = Number(v.project_id);
     if (!pid) { host.replaceChildren(h('div.empty-state', 'اختر المشروع لعرض كمياته المطلوبة')); return; }
