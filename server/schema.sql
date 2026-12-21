@@ -784,3 +784,10 @@ CREATE TABLE IF NOT EXISTS contract_qtys (
   updated_by INTEGER, updated_at TEXT DEFAULT (to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI:SS'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_qtys ON contract_qtys(project_id, COALESCE(site_id,0), item_id);
+
+-- رأس العقد (واحد لكل مشروع): الحالة اليدوية (فاضية = تلقائي من الإنتاج) ورقم وتاريخ العقد
+CREATE TABLE IF NOT EXISTS contracts (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id),
+  status TEXT, contract_no TEXT, contract_date TEXT, notes TEXT
+);

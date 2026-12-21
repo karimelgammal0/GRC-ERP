@@ -598,12 +598,32 @@ export async function backfillProductionStock() {
 }
 
 // ---------- العقود والكميات المطلوبة ----------
+/** حالة العقد: يدوية (من رأس العقد) أو تلقائية من الإنتاج لو فاضية */
+export const CONTRACT_STATUS = [['not_started', 'لم يبدأ'], ['running', 'تحت التشغيل'], ['done', 'منتهي'], ['hold', 'متوقف'], ['cancelled', 'ملغي']];
+const autoStatus = (required, produced, delivered) => (produced <= 0 && delivered <= 0 ? 'not_started' : required > 0 && produced >= required - 1e-6 && delivered >= required - 1e-6 ? 'done' : 'running');
+/** قايمة العقود المتكوّدة (مشروع له رأس عقد أو كميات مطلوبة) بملخص التنفيذ وحالتها */
+export async function contractsList() {
+  const pids = (await all('SELECT project_id id FROM contract_qtys UNION SELECT project_id FROM contracts')).map((x) => x.id);
+  const month = new Date().toISOString().slice(0, 7); const out = [];
+  for (const pid of pids) {
+    const p = await get('SELECT p.id, p.name, c.name client_name FROM projects p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=?', pid); if (!p) continue;
+    const hd = await get('SELECT status, contract_no, contract_date, notes FROM contracts WHERE project_id=?', pid) || {};
+    const cq = await all('SELECT site_id, item_id, qty FROM contract_qtys WHERE project_id=?', pid);
+    const keys = new Set(cq.map((x) => `${x.site_id || 0}:${x.item_id}`));
+    let produced = 0, delivered = 0, certified = 0;
+    for (const x of await quantitiesReport(month, pid)) if (keys.has(`${x.site_id || 0}:${x.item_id}`)) { produced += x.to_date; delivered += x.delivered; certified += x.certified; }
+    const required = r4(cq.reduce((s, x) => s + num(x.qty), 0));
+    out.push({ project_id: pid, project_name: p.name, client_name: p.client_name, contract_no: hd.contract_no || '', contract_date: hd.contract_date || '', status: hd.status || '', eff_status: hd.status || autoStatus(required, produced, delivered),
+      n_items: new Set(cq.map((x) => x.item_id)).size, required, produced: r4(produced), delivered: r4(delivered), certified: r4(certified), remaining: r4(required - produced), progress: required > 0 ? r4((produced / required) * 100) : 0 });
+  }
+  return out.sort((a, b) => a.project_name.localeCompare(b.project_name, 'ar'));
+}
 export async function getContractQtys(projectId) {
   return await all(`SELECT c.id, c.site_id, c.item_id, c.qty, c.notes FROM contract_qtys c LEFT JOIN sites s ON s.id=c.site_id JOIN project_items i ON i.id=c.item_id
     WHERE c.project_id=? ORDER BY COALESCE(s.name,''), i.code`, projectId);
 }
 /** حفظ كل كميات المشروع دفعة واحدة (بتستبدل الموجود). موقع المشروع مطلوب لو المشروع له مواقع */
-export async function saveContractQtys(projectId, rows, user) {
+export async function saveContractQtys(projectId, rows, user, header = {}) {
   return await tx(async () => {
     if (!projectId || !await get('SELECT 1 FROM projects WHERE id=?', projectId)) throw new AppError('المشروع غير موجود');
     const hasSites = (await val('SELECT COUNT(*) FROM sites WHERE project_id=? AND active=1', projectId)) > 0;
@@ -622,6 +642,10 @@ export async function saveContractQtys(projectId, rows, user) {
     }
     await run('DELETE FROM contract_qtys WHERE project_id=?', projectId);
     for (const c of clean) await insertRow('contract_qtys', { ...c, project_id: projectId, updated_by: user?.id ?? null }, ['project_id', 'site_id', 'item_id', 'qty', 'notes', 'updated_by']);
+    const hd = { status: header?.status || null, contract_no: header?.contract_no || null, contract_date: header?.contract_date || null, notes: header?.notes || null };
+    if (hd.status && !CONTRACT_STATUS.some(([k]) => k === hd.status)) throw new AppError('حالة العقد غير صحيحة');
+    if (await get('SELECT 1 FROM contracts WHERE project_id=?', projectId)) await run('UPDATE contracts SET status=?, contract_no=?, contract_date=?, notes=? WHERE project_id=?', hd.status, hd.contract_no, hd.contract_date, hd.notes, projectId);
+    else await insertRow('contracts', { ...hd, project_id: projectId }, ['project_id', 'status', 'contract_no', 'contract_date', 'notes']);
     await audit(user, 'edit', 'contract_qtys', projectId, { rows: clean.length });
     return await getContractQtys(projectId);
   });
@@ -632,7 +656,8 @@ export async function contractsOverview(projectId) {
   const boq = Object.fromEntries((await all('SELECT id, qty FROM project_items WHERE project_id=? AND active=1', projectId)).map((x) => [x.id, x.qty === null || x.qty === undefined ? null : num(x.qty)]));
   const month = new Date().toISOString().slice(0, 7);
   const stats = (await quantitiesReport(month, projectId)).map((x) => ({ site_id: x.site_id, item_id: x.item_id, to_date: x.to_date, delivered: x.delivered, certified: x.certified, remaining: x.remaining }));
-  return { rows, boq, stats };
+  const header = await get('SELECT status, contract_no, contract_date, notes FROM contracts WHERE project_id=?', projectId) || { status: '', contract_no: '', contract_date: '', notes: '' };
+  return { rows, boq, stats, header, coded: rows.length > 0 || !!(await get('SELECT 1 FROM contracts WHERE project_id=?', projectId)) };
 }
 /** المتبقي للتصنيع = الكمية التعاقدية − المنتج المعتمد. بدون كمية تعاقدية بتتحسب صفر (المتبقي = −المنتج) */
 export const remainingOf = (contractQty, produced) => r4(num(contractQty) - num(produced));

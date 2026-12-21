@@ -1,7 +1,7 @@
 // ============================================================
 //  المرحلة 3: الإنتاج التام ← التسليم للعميل ← المستخلص
 // ============================================================
-import { h, GET, POST, PUT, fieldInput, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can, payStatus } from '../core.js';
+import { h, GET, POST, PUT, fieldInput, badge, labelOf, toast, guard, confirmBox, modal, formGrid, loadLookups, L, fmt, fq, table, filterBar, pageHead, kpi, nameOf, byId, statusBadge, printSheet, META, can, payStatus } from '../core.js';
 import { docScreen, dateF, notesF, total } from '../docs-ui.js';
 
 const itemOf = (id) => byId('project_items', id);
@@ -206,17 +206,18 @@ export const certificatesPage = docScreen({ perm: 'sales.certificates', type: 'c
 
 // ---------------- العقود والكميات المطلوبة ----------------
 // الكمية التعاقدية لكل بند (× موقع) + مقارنتها بالمقايسة (بنود المشروعات) وموقف التنفيذ: منتج / مسلّم / مستخلص / متبقي / نسبة الإنجاز
-export async function contractsPage(root) {
+const CSTATUS = [['not_started', 'لم يبدأ'], ['running', 'تحت التشغيل'], ['done', 'منتهي'], ['hold', 'متوقف'], ['cancelled', 'ملغي']];
+const cstatusBadge = (k) => badge(labelOf(CSTATUS, k) || '—', { not_started: 'info', running: 'warn', done: 'ok', hold: 'info', cancelled: 'bad' }[k] || 'info');
+async function contractDetail(root, pid, back) {
   const host = h('div'); const canEdit = can('sales.contracts.edit');
-  const run = async (v) => {
-    const pid = Number(v.project_id);
-    if (!pid) { host.replaceChildren(h('div.empty-state', 'اختر المشروع لعرض كمياته المطلوبة')); return; }
+  const run = async () => {
     const sites = sitesOf(pid); const hasSites = sites.length > 0;
     const ov = await GET('/p3/contracts', { project_id: pid });
     const boq = ov.boq || {}; const stat = new Map((ov.stats || []).map((x) => [`${x.site_id || 0}:${x.item_id}`, x]));
     const items = (L.project_items || []).filter((x) => x.active !== 0 && Number(x.project_id) === pid);
     let rows = (ov.rows || []).map((r) => ({ site_id: r.site_id, item_id: r.item_id, qty: r.qty, notes: r.notes }));
     let fromBoq = false;
+    const hdr = formGrid([{ k: 'status', l: 'حالة العقد', t: 'select', options: [['', 'تلقائي (من الإنتاج)'], ...CSTATUS], readonly: !canEdit }, { k: 'contract_no', l: 'رقم العقد', t: 'text', readonly: !canEdit }, { k: 'contract_date', l: 'تاريخ العقد', t: 'date', readonly: !canEdit }, { k: 'notes', l: 'ملاحظات العقد', t: 'text', readonly: !canEdit }], ov.header || {}, 4);
     // سحب كمية المقايسة: بند × موقع (لو موقع واحد أو من غير مواقع الكمية بتتملّي، ولو أكتر من موقع بتوزّعها إنت)
     const pullBoq = () => {
       const have = new Map(rows.map((r) => [`${r.site_id || 0}:${r.item_id}`, r]));
@@ -253,6 +254,7 @@ export async function contractsPage(root) {
       }));
       const th = (t, tip) => h('th', tip ? { title: tip } : null, t);
       host.replaceChildren(
+        h('div.card', hdr.el),
         h('div.kpis', kpi('إجمالي المطلوب', fq(req), `${rows.length} سطر`), kpi('منتج حتى الآن', fq(prod), pctOf(prod, req)), kpi('مسلّم', fq(dlv), pctOf(dlv, req)), kpi('مستخلص', fq(cert), pctOf(cert, req)), kpi('المتبقي للتصنيع', fq(req - prod))),
         fromBoq ? h('div.note.warn', 'الكميات دي مسحوبة من مقايسة المشروع (بنود المشروعات) ولسه ما اتحفظتش — راجعها واضغط «حفظ».' + (sites.length > 1 ? ' المشروع له أكتر من موقع: وزّع كمية كل بند على المواقع (الفرق عن المقايسة لازم يبقى صفر).' : '')) : null,
         h('div.card', h('div.lines-scroll', h('table.lines', h('thead', h('tr', hasSites ? th('الموقع') : null, th('البند'), th('الوحدة'), th('كمية المقايسة', 'الكمية في بنود المشروعات (إجمالي البند)'), th('الكمية المطلوبة'), th('الفرق عن المقايسة', 'إجمالي كميات البند في كل المواقع − كمية المقايسة'), th('منتج حتى الآن'), th('مسلّم'), th('مستخلص'), th('المتبقي للتصنيع'), th('نسبة الإنجاز'), th('ملاحظات'), canEdit ? th('') : null)), tb)),
@@ -260,12 +262,31 @@ export async function contractsPage(root) {
           h('div.totals', h('div', h('small', 'إجمالي الكمية المطلوبة'), h('b', fq(req))), h('div', h('small', 'إجمالي المقايسة'), h('b', fq(items.reduce((s, x) => s + (Number(boq[x.id]) || 0), 0)))))),
         canEdit ? h('div.actions', h('button.btn', { onclick: () => { rows.push({ site_id: hasSites && sites.length === 1 ? sites[0].id : null, item_id: null, qty: null, notes: '' }); draw(); } }, '＋ سطر'),
           h('button.btn', { title: 'يضيف كل بنود المشروع (× كل المواقع) ويملّي الكمية من المقايسة لو المشروع بدون مواقع أو بموقع واحد', onclick: () => { pullBoq(); fromBoq = true; draw(); } }, '⬇ سحب كل البنود من المقايسة'),
-          h('button.btn.primary', { onclick: guard(async () => { await PUT('/p3/contracts', { project_id: pid, rows: rows.filter((r) => r.item_id) }); toast('تم حفظ الكميات المطلوبة'); run(v); }) }, 'حفظ')) : null);
+          h('button.btn.primary', { onclick: guard(async () => { await PUT('/p3/contracts', { project_id: pid, rows: rows.filter((r) => r.item_id), header: hdr.values() }); toast('تم حفظ العقد'); run(); }) }, 'حفظ')) : null);
     };
     draw();
   };
-  const fb = filterBar([{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }], run);
-  root.replaceChildren(pageHead('العقود والكميات المطلوبة'), h('div.note', 'الكمية التعاقدية لكل بند (وكل موقع لو المشروع له مواقع) مقارنة بالمقايسة وموقف التنفيذ. بتظهر في «كميات الإنتاج التام» كـ«المطلوب» و«المتبقي»، وفي «سجل الإنتاج» كـ«الباقي للتصنيع».'), fb, host); fb.run();
+  root.replaceChildren(pageHead(`عقد: ${nameOf('projects', pid)}`, h('button.btn', { onclick: back }, '← رجوع للعقود')), host); await run();
+}
+
+// قايمة العقود المتكوّدة بفلتر الحالة؛ الضغط على عقد بيفتح كمياته
+export async function contractsPage(root) {
+  const canEdit = can('sales.contracts.edit'); const host = h('div'); let all = [];
+  const show = (v) => {
+    const rows = all.filter((r) => (!v.status || r.eff_status === v.status) && (!v.project_id || Number(r.project_id) === Number(v.project_id)));
+    host.replaceChildren(h('div.kpis', kpi('عدد العقود', String(rows.length)), kpi('إجمالي المطلوب', fq(rows.reduce((s, r) => s + r.required, 0))), kpi('منتج حتى الآن', fq(rows.reduce((s, r) => s + r.produced, 0))), kpi('المتبقي للتصنيع', fq(rows.reduce((s, r) => s + r.remaining, 0)))),
+      table({ name: 'العقود', center: true, rows, empty: 'لا توجد عقود متكوّدة بهذا الفلتر', onRow: (r) => contractDetail(root, r.project_id, () => contractsPage(root)),
+        cols: [{ k: 'project_name', l: 'المشروع', render: (r) => h('b', r.project_name) }, { k: 'client_name', l: 'العميل' }, { k: 'contract_no', l: 'رقم العقد' }, { k: 'contract_date', l: 'تاريخ العقد' }, { k: 'eff_status', l: 'الحالة', render: (r) => cstatusBadge(r.eff_status), text: (r) => labelOf(CSTATUS, r.eff_status) },
+          { k: 'n_items', l: 'البنود', num: true }, { k: 'required', l: 'المطلوب', num: true, fmt: (n) => fq(n) }, { k: 'produced', l: 'منتج', num: true, fmt: (n) => fq(n) }, { k: 'delivered', l: 'مسلّم', num: true, fmt: (n) => fq(n) }, { k: 'certified', l: 'مستخلص', num: true, fmt: (n) => fq(n) },
+          { k: 'remaining', l: 'المتبقي للتصنيع', num: true, fmt: (n) => fq(n) }, { k: 'progress', l: 'الإنجاز %', num: true, fmt: (n) => fq(n) }] }));
+  };
+  const fb = filterBar([{ k: 'status', l: 'الحالة', t: 'select', options: [['', 'كل الحالات'], ...CSTATUS] }, { k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true }], async (v) => { show(v); }, {});
+  const reload = async () => { all = await GET('/p3/contracts/list'); fb.run(); };
+  const newBtn = canEdit ? h('button.btn.primary', { onclick: () => {
+    const fg = formGrid([{ k: 'project_id', l: 'المشروع', t: 'fk', ref: 'projects', combo: true, req: 1 }], {}, 1);
+    modal({ title: 'عقد جديد', body: fg.el, buttons: [{ label: 'فتح', cls: 'primary', onClick: async () => { const pid = fg.values().project_id; if (!pid) throw new Error('اختر المشروع'); contractDetail(root, pid, () => contractsPage(root)); } }] });
+  } }, '＋ عقد جديد') : null;
+  root.replaceChildren(pageHead('العقود والكميات المطلوبة', newBtn), fb, host); await reload();
 }
 
 // ---------------- مخزن المنتجات التامة ----------------
