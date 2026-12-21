@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ FAIL:', m); } };
 const { saveDoc, voidDoc } = await import('../server/lib/docs.js');
 const { ALL_KEYS } = await import('../server/lib/perms.js');
-const { itemsRemaining, quantitiesReport, saveContractQtys, getContractQtys, contractsOverview, contractsList } = await import('../server/lib/phase3.js');
+const { itemsRemaining, quantitiesReport, saveContractQtys, addContractItem, getContractQtys, contractsOverview, contractsList } = await import('../server/lib/phase3.js');
 const U = { id: 1, username: 'test' };
 
 // ---- 1) إذن الاستلام
@@ -83,6 +83,19 @@ await saveContractQtys(prj3, [{ item_id: itD, qty: 60 }], U);
 ok((await itemsRemaining(prj3))[itD] === 60, 'كمية العقد بتغلب كمية المقايسة');
 const ov = await contractsOverview(prj3);
 ok(ov.boq[itD] === 80 && ov.rows.length === 1 && Array.isArray(ov.stats), 'نظرة عامة العقود: المقايسة + الكميات + الموقف');
+
+// ---- 5-ب) إضافة بند واحد للعقد من سجل الإنتاج من غير مسح الباقي (مشروع منفصل)
+const prj4 = await insertRow('projects', { code: 'P-ADD', name: 'مشروع إضافة بند' }, ['code', 'name']);
+const itF = await insertRow('project_items', { code: 'PI-ADD1', name: 'بند أول', project_id: prj4, unit_id: unit, area_m2: 1 }, ['code', 'name', 'project_id', 'unit_id', 'area_m2']);
+const itE = await insertRow('project_items', { code: 'PI-ADD2', name: 'بند جديد', project_id: prj4, unit_id: unit, area_m2: 1 }, ['code', 'name', 'project_id', 'unit_id', 'area_m2']);
+await saveContractQtys(prj4, [{ item_id: itF, qty: 60 }], U);
+await addContractItem(prj4, { item_id: itE, site_id: null, qty: 25 }, U);
+const afterAdd = await getContractQtys(prj4);
+ok(afterAdd.length === 2 && afterAdd.find((x) => x.item_id === itE)?.qty === 25 && afterAdd.find((x) => x.item_id === itF)?.qty === 60, 'إضافة بند للعقد بتحافظ على كميات البنود التانية');
+await addContractItem(prj4, { item_id: itE, site_id: null, qty: 40 }, U);
+const again = await getContractQtys(prj4);
+ok(again.length === 2 && again.find((x) => x.item_id === itE).qty === 40, 'إعادة إضافة نفس البند بتعدّل كميته ومش بتكرره');
+await thrown(() => addContractItem(prj, { item_id: itA, site_id: null, qty: 1 }, U), /الموقع/, 'مشروع له مواقع: الموقع إجباري عند الإضافة للعقد');
 
 // ---- 6) قايمة العقود + الحالة
 let lst = await contractsList();
