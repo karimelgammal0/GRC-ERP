@@ -650,6 +650,15 @@ export async function saveContractQtys(projectId, rows, user, header = {}) {
     return await getContractQtys(projectId);
   });
 }
+/** إضافة (أو تعديل) سطر واحد في عقد المشروع من غير ما نمسح باقي الكميات — بيستخدم نفس تحققات saveContractQtys */
+export async function addContractItem(projectId, { item_id, site_id, qty }, user) {
+  const cur = await getContractQtys(projectId);
+  const header = await get('SELECT status, contract_no, contract_date, notes FROM contracts WHERE project_id=?', projectId) || {};
+  const key = (r) => `${r.site_id || 0}:${r.item_id}`; const nk = `${site_id ? Number(site_id) : 0}:${Number(item_id)}`;
+  const rows = cur.map((r) => ({ site_id: r.site_id, item_id: r.item_id, qty: r.qty, notes: r.notes })).filter((r) => key(r) !== nk);
+  rows.push({ site_id, item_id, qty, notes: null });
+  return await saveContractQtys(projectId, rows, user, header);
+}
 /** شاشة العقود: الكميات المحفوظة + كمية المقايسة لكل بند + موقف التنفيذ (منتج/مسلّم/مستخلص/متبقي) لكل بند × موقع */
 export async function contractsOverview(projectId) {
   const rows = await getContractQtys(projectId);

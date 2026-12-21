@@ -24,7 +24,16 @@ const quickAddItem = (ctx) => {
     { k: 'area_m2', l: 'المتر المسطح للقطعة الواحدة (م²)', t: 'number', req: 1, help: 'مطلوب علشان يتسجّل له إنتاج' },
     { k: 'kind', l: 'نوع المنتج التام', t: 'select', options: kinds, req: 1 },
   ], { kind: kinds[0]?.[0] }, 2);
-  modal({ title: `بند جديد — ${nameOf('projects', pid)}`, body: fg.el, buttons: [{ label: 'حفظ وإضافة للسجل', cls: 'primary', onClick: async () => {
+  const inContract = can('sales.contracts.edit');
+  const sites = sitesOf(pid);
+  // حقول «كمية العقد» (مخفية لحد ما تدوس زرار «إضافة البند في العقد»)
+  const cg = formGrid([
+    ...(sites.length ? [{ k: 'site_id', l: 'الموقع (في العقد)', t: 'fk', ref: 'sites', combo: true, req: 1, filter: (x) => Number(x.project_id) === Number(pid) }] : []),
+    { k: 'contract_qty', l: 'كمية العقد', t: 'number', req: 1, min: 0 },
+  ], { site_id: ctx.header.site_id || (sites.length === 1 ? sites[0].id : null) }, 2);
+  const cbox = h('div', { style: { display: 'none', marginTop: '12px', paddingTop: '10px', borderTop: '1px dashed var(--line, #ccd)' } }, h('small', 'اكتب كمية العقد واضغط «إضافة البند في العقد» تاني علشان يتحفظ البند ويتضاف لعقد المشروع.'), cg.el);
+  // إنشاء البند وإضافته للسجل (مشترك بين الزرارين)
+  const createItem = async () => {
     const v = fg.values();
     if (!String(v.name || '').trim()) throw new Error('اكتب اسم البند');
     if (!(Number(v.area_m2) > 0)) throw new Error('حدد المتر المسطح للقطعة (أكبر من صفر)');
@@ -32,8 +41,19 @@ const quickAddItem = (ctx) => {
     await loadLookups();
     const blank = ctx.lines.findIndex((l) => !l.item_id); const next = [...ctx.lines];
     if (blank >= 0) next[blank] = { ...next[blank], item_id: created.id }; else next.push({ item_id: created.id });
-    ctx.setLines(next); toast(`تمت إضافة البند «${created.name}»`);
-  } }] });
+    ctx.setLines(next); return created;
+  };
+  const buttons = [{ label: 'حفظ وإضافة للسجل', cls: 'primary', onClick: async () => { const created = await createItem(); toast(`تمت إضافة البند «${created.name}»`); } }];
+  if (inContract) buttons.push({ label: 'إضافة البند في العقد', onClick: async () => {
+    if (cbox.style.display === 'none') { cbox.style.display = 'block'; cbox.querySelector('input')?.focus(); return false; }
+    const cv = cg.values();
+    if (cv.contract_qty === '' || cv.contract_qty === null || cv.contract_qty === undefined || !(Number(cv.contract_qty) >= 0)) throw new Error('اكتب كمية العقد');
+    if (sites.length && !cv.site_id) throw new Error('اختر الموقع');
+    const created = await createItem();
+    await POST('/p3/contracts/item', { project_id: pid, item_id: created.id, site_id: cv.site_id || null, qty: Number(cv.contract_qty) });
+    toast(`تمت إضافة البند «${created.name}» للسجل وللعقد (${fq(Number(cv.contract_qty))})`);
+  } });
+  modal({ title: `بند جديد — ${nameOf('projects', pid)}`, body: h('div', fg.el, cbox), buttons });
 };
 // الباقي للتصنيع لكل بند (قبل السجل الحالي) — بيتحمّل من السيرفر عند اختيار المشروع أو فتح السجل
 const loadRemaining = async (ctx) => {

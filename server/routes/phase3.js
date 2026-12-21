@@ -10,6 +10,7 @@ export function phase3Router() {
   // العقود والكميات المطلوبة لكل مشروع (بند × موقع)
   r.get('/contracts', async (req, res) => { need(req, 'sales.contracts'); res.json(await P3.contractsOverview(Number(req.query.project_id))); });
   r.put('/contracts', async (req, res) => { need(req, 'sales.contracts.edit'); res.json(await P3.saveContractQtys(Number(req.body.project_id), req.body.rows, req.user, req.body.header)); });
+  r.post('/contracts/item', async (req, res) => { need(req, 'sales.contracts.edit'); const b = req.body || {}; res.json(await P3.addContractItem(Number(b.project_id), { item_id: b.item_id, site_id: b.site_id, qty: b.qty }, req.user)); });
   r.get('/contracts/list', async (req, res) => { need(req, 'sales.contracts'); res.json(await P3.contractsList()); });
   r.get('/availability', async (req, res) => { need(req, 'sales.deliveries', 'production.fg-stock'); res.json(await P3.fgAvailability(Number(req.query.project_id), req.query.date || null)); });
   // مستخلصات العميل المفتوحة للتحصيل (المتبقي > 0) — لسطر المقبوضات في سند القبض
