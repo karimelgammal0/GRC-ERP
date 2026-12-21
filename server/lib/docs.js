@@ -190,6 +190,8 @@ export async function refreshOrderStatus(order_id) {
 // ============================================================
 DOCS.goods_receipt = {
   table: 'goods_receipts', lines: 'goods_receipt_lines', fk: 'receipt_id', seq: 'goods_receipt',
+  locked: (cur) => cur.status === 'posted' && !cur.reopened,
+  relock: async (id) => { await run('UPDATE goods_receipts SET reopened=0 WHERE id=?', id); },
   cols: ['date', 'supplier_id', 'warehouse_id', 'order_id', 'supplier_ref', 'payment_type', 'treasury_id', 'custodian_id', 'notes'],
   lineCols: ['material_id', 'qty', 'unit_price', 'order_line_id', 'notes'],
   blank: (l) => !l.material_id,

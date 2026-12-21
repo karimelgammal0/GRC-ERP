@@ -372,3 +372,7 @@ option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
 }
 
 @media (max-width: 900px) { .mb-logo:has(img) { padding: 3px 8px; display: inline-flex; align-items: center; } .mb-logo img { height: 34px; width: auto; max-width: 120px; display: block; } }
+
+/* كل جداول البرنامج متوسّطة تحت العناوين (2026-12-21) — القوائم وأسطر المستندات والتقارير */
+.tbl th, .tbl td, .tbl td.num, .tbl th.num, .lines th, .lines td, .lines td.ro { text-align: center; }
+.lines td input, .lines td select, .lines td .combo-in { text-align: center; }

@@ -5,7 +5,7 @@ import { stockOf } from '../lib/stock.js';
 import { nextNo, peekNo, audit, acc } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
 import { insertRow } from '../db.js';
-import { notePending, noteStartJob, approveProductionLog } from '../lib/phase3.js';
+import { notePending, noteStartJob, approveProductionLog, itemsRemaining } from '../lib/phase3.js';
 
 const MODULE_OF = {
   purchase_request: 'purchases', purchase_order: 'purchases', goods_receipt: 'purchases', purchase_invoice: 'purchases', purchase_return: 'purchases',
@@ -105,6 +105,12 @@ export async function docRouter() {
   };
   // ---- مسودات شاشات الإدخال (مشتركة: كل من له صلاحية على الشاشة يشوفها ويكمّلها ويحذفها) — لازم قبل مسارات /:type
   const draftType = (req, scope) => { const type = String(scope || '').split('|')[0]; known(type); if (!canModule(req.user, MODULE_OF[type])) throw new AppError('ليس لديك صلاحية على هذه الصفحة', 403); return type; };
+  // الباقي للتصنيع لكل بند في مشروع (بيظهر في شاشة سجل الإنتاج) — لازم قبل مسارات /:type
+  r.get('/production_log/remaining', async (req, res) => {
+    allow(req, 'production_log', null, null);
+    const pid = Number(req.query.project_id); if (!pid) return res.json({});
+    res.json(await itemsRemaining(pid, Number(req.query.exclude) || null));
+  });
   r.get('/drafts', async (req, res) => {
     draftType(req, req.query.scope);
     const rows = await all(`SELECT d.id, d.user_id, d.summary, d.updated_at, d.payload, COALESCE(u.name, u.username) AS user_name FROM doc_drafts d LEFT JOIN users u ON u.id=d.user_id WHERE d.scope=? ORDER BY d.updated_at DESC, d.id DESC LIMIT 200`, String(req.query.scope));
