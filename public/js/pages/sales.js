@@ -44,7 +44,7 @@ const quickAddItem = (ctx) => {
     ctx.setLines(next); return created;
   };
   const buttons = [{ label: 'حفظ وإضافة للسجل', cls: 'primary', onClick: async () => { const created = await createItem(); toast(`تمت إضافة البند «${created.name}»`); } }];
-  if (inContract) buttons.push({ label: 'إضافة البند في العقد', onClick: async () => {
+  if (inContract) buttons.push({ label: 'إضافة البند في العقد', end: true, onClick: async () => {
     if (cbox.style.display === 'none') { cbox.style.display = 'block'; cbox.querySelector('input')?.focus(); return false; }
     const cv = cg.values();
     if (cv.contract_qty === '' || cv.contract_qty === null || cv.contract_qty === undefined || !(Number(cv.contract_qty) >= 0)) throw new Error('اكتب كمية العقد');
