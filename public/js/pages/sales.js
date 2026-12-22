@@ -252,20 +252,17 @@ async function contractDetail(root, pid, back) {
     if (!rows.length && items.some((x) => (boq[x.id] ?? 0) > 0)) { pullBoq(); fromBoq = rows.length > 0; }
     const draw = () => {
       const stOf = (r) => stat.get(`${r.site_id || 0}:${r.item_id}`) || {};
-      const byItem = new Map(); rows.forEach((r) => { if (r.item_id) byItem.set(r.item_id, (byItem.get(r.item_id) || 0) + (Number(r.qty) || 0)); });
       const req = rows.reduce((s, y) => s + (Number(y.qty) || 0), 0);
       const prod = rows.reduce((s, y) => s + (Number(stOf(y).to_date) || 0), 0), dlv = rows.reduce((s, y) => s + (Number(stOf(y).delivered) || 0), 0), cert = rows.reduce((s, y) => s + (Number(stOf(y).certified) || 0), 0);
       const pctOf = (a, b) => (b > 0 ? `${fq(Math.round((a / b) * 1000) / 10)}%` : '—');
       const tb = h('tbody', rows.map((r, i) => {
-        const st = stOf(r); const b = r.item_id ? boq[r.item_id] : null; const diff = b === null || b === undefined ? null : (byItem.get(r.item_id) || 0) - b;
+        const st = stOf(r);
         const left = (Number(r.qty) || 0) - (Number(st.to_date) || 0);
         return h('tr',
           hasSites ? h('td', fieldInput({ t: 'fk', ref: 'sites', combo: true, req: 1, readonly: !canEdit, filter: (x) => Number(x.project_id) === pid, onChange: (x) => { r.site_id = x; draw(); } }, r.site_id)) : null,
           h('td', { style: { minWidth: '240px' } }, fieldInput({ t: 'fk', ref: 'project_items', combo: true, req: 1, readonly: !canEdit, filter: (x) => x.active !== 0 && Number(x.project_id) === pid, onChange: (x) => { r.item_id = x; draw(); } }, r.item_id)),
           h('td.ro', unitOfItem(r.item_id)),
-          h('td.ro', b === null || b === undefined ? '—' : fq(b)),
           h('td', { style: { minWidth: '120px' } }, fieldInput({ t: 'number', min: 0, readonly: !canEdit, onChange: (x) => { r.qty = x; draw(); } }, r.qty)),
-          h('td.ro' + (diff && Math.abs(diff) > 1e-6 ? '.neg' : ''), { title: 'إجمالي كميات البند في كل المواقع − كمية المقايسة' }, diff === null ? '—' : fq(diff)),
           h('td.ro', fq(st.to_date || 0)), h('td.ro', fq(st.delivered || 0)), h('td.ro', fq(st.certified || 0)),
           h('td.ro' + (left < 0 ? '.neg' : ''), r.qty === null || r.qty === '' ? '—' : fq(left)),
           h('td.ro', pctOf(Number(st.to_date) || 0, Number(r.qty) || 0)),
@@ -275,11 +272,11 @@ async function contractDetail(root, pid, back) {
       const th = (t, tip) => h('th', tip ? { title: tip } : null, t);
       host.replaceChildren(
         h('div.card', hdr.el),
-        h('div.kpis', kpi('إجمالي المطلوب', fq(req), `${rows.length} سطر`), kpi('منتج حتى الآن', fq(prod), pctOf(prod, req)), kpi('مسلّم', fq(dlv), pctOf(dlv, req)), kpi('مستخلص', fq(cert), pctOf(cert, req)), kpi('المتبقي للتصنيع', fq(req - prod))),
-        fromBoq ? h('div.note.warn', 'الكميات دي مسحوبة من مقايسة المشروع (بنود المشروعات) ولسه ما اتحفظتش — راجعها واضغط «حفظ».' + (sites.length > 1 ? ' المشروع له أكتر من موقع: وزّع كمية كل بند على المواقع (الفرق عن المقايسة لازم يبقى صفر).' : '')) : null,
-        h('div.card', h('div.lines-scroll', h('table.lines', h('thead', h('tr', hasSites ? th('الموقع') : null, th('البند'), th('الوحدة'), th('كمية المقايسة', 'الكمية في بنود المشروعات (إجمالي البند)'), th('الكمية المطلوبة'), th('الفرق عن المقايسة', 'إجمالي كميات البند في كل المواقع − كمية المقايسة'), th('منتج حتى الآن'), th('مسلّم'), th('مستخلص'), th('المتبقي للتصنيع'), th('نسبة الإنجاز'), th('ملاحظات'), canEdit ? th('') : null)), tb)),
+        h('div.kpis', kpi('إجمالي المقايسة', fq(req), `${rows.length} سطر`), kpi('منتج حتى الآن', fq(prod), pctOf(prod, req)), kpi('مسلّم', fq(dlv), pctOf(dlv, req)), kpi('مستخلص', fq(cert), pctOf(cert, req)), kpi('المتبقي للتصنيع', fq(req - prod))),
+        fromBoq ? h('div.note.warn', 'الكميات دي مسحوبة من مقايسة المشروع (بنود المشروعات) ولسه ما اتحفظتش — راجعها واضغط «حفظ».' + (sites.length > 1 ? ' المشروع له أكتر من موقع: وزّع كمية كل بند على المواقع.' : '')) : null,
+        h('div.card', h('div.lines-scroll', h('table.lines', h('thead', h('tr', hasSites ? th('الموقع') : null, th('البند'), th('الوحدة'), th('كمية المقايسة'), th('منتج حتى الآن'), th('مسلّم'), th('مستخلص'), th('المتبقي للتصنيع'), th('نسبة الإنجاز'), th('ملاحظات'), canEdit ? th('') : null)), tb)),
           rows.length ? null : h('div.empty-state', 'لسه مفيش كميات مطلوبة للمشروع ده'),
-          h('div.totals', h('div', h('small', 'إجمالي الكمية المطلوبة'), h('b', fq(req))), h('div', h('small', 'إجمالي المقايسة'), h('b', fq(items.reduce((s, x) => s + (Number(boq[x.id]) || 0), 0)))))),
+          h('div.totals', h('div', h('small', 'إجمالي كمية المقايسة'), h('b', fq(req))))),
         canEdit ? h('div.actions', h('button.btn', { onclick: () => { rows.push({ site_id: hasSites && sites.length === 1 ? sites[0].id : null, item_id: null, qty: null, notes: '' }); draw(); } }, '＋ سطر'),
           h('button.btn', { title: 'يضيف كل بنود المشروع (× كل المواقع) ويملّي الكمية من المقايسة لو المشروع بدون مواقع أو بموقع واحد', onclick: () => { pullBoq(); fromBoq = true; draw(); } }, '⬇ سحب كل البنود من المقايسة'),
           h('button.btn.primary', { onclick: guard(async () => { await PUT('/p3/contracts', { project_id: pid, rows: rows.filter((r) => r.item_id), header: hdr.values() }); toast('تم حفظ العقد'); run(); }) }, 'حفظ')) : null);
