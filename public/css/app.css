@@ -376,3 +376,9 @@ option.kc-t-grg, input.kc-t-grg { color: #475569; font-weight: 600; }
 /* كل جداول البرنامج متوسّطة تحت العناوين (2026-12-21) — القوائم وأسطر المستندات والتقارير */
 .tbl th, .tbl td, .tbl td.num, .tbl th.num, .lines th, .lines td, .lines td.ro { text-align: center; }
 .lines td input, .lines td select, .lines td .combo-in { text-align: center; }
+
+/* ترتيب الصفوف يدوياً */
+.lines td.mv { white-space: nowrap; width: 1%; } .lines td.mv b { display: inline-block; min-width: 22px; text-align: center; color: var(--ink2); }
+.lines td.mv .btn { padding: 2px 6px; margin-inline-start: 3px; }
+.lines .grip { display: inline-block; padding: 4px 8px; font-size: 18px; line-height: 1; color: var(--ink2); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lines tr.dragging td { background: #dcefec; } .lines tr.dragging .grip { cursor: grabbing; }

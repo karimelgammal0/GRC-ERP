@@ -46,7 +46,7 @@ export async function getDoc(type, id) {
   const D = DOCS[type];
   const h = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
   if (!h) return null;
-  if (D.lines) h.lines = await all(`SELECT * FROM ${D.lines} WHERE ${D.fk}=? ORDER BY id`, id);
+  if (D.lines) h.lines = await all(`SELECT * FROM ${D.lines} WHERE ${D.fk}=? ORDER BY ${D.lineOrder || 'id'}`, id);
   h.created_by_name = h.created_by ? await val('SELECT name FROM users WHERE id=?', h.created_by) : null;
   await D.enrich?.(h);
   return h;
@@ -97,6 +97,23 @@ export async function voidDoc(type, id, user) {
     await run(`UPDATE ${D.table} SET status='void' WHERE id=?`, id);
     await audit(user, 'void', type, id, { no: cur.no });
     return await getDoc(type, id);
+  });
+}
+
+/** ترتيب بنود المستند بس (للعرض والطباعة): مسموح على المعتمد والمقفول لأنه مابيلمسش أي قيمة ولا قيد */
+export async function reorderLines(type, id, lineIds, user) {
+  const D = DOCS[type];
+  if (!D.lineOrder) throw new AppError('غير مدعوم');
+  return await tx(async () => {
+    const cur = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
+    if (!cur) throw new AppError('المستند غير موجود', 404);
+    if (cur.status === 'void') throw new AppError('المستند ملغي ولا يمكن تعديله');
+    const ids = (Array.isArray(lineIds) ? lineIds : []).map(Number);
+    const have = new Set((await all(`SELECT id FROM ${D.lines} WHERE ${D.fk}=?`, id)).map((l) => Number(l.id)));
+    if (ids.length !== have.size || new Set(ids).size !== ids.length || ids.some((x) => !have.has(x))) throw new AppError('الكشف اتغيّر من جهاز تاني — افتحه من جديد ورتّبه');
+    for (const [i, lid] of ids.entries()) await run(`UPDATE ${D.lines} SET seq=? WHERE id=?`, i + 1, lid);
+    await audit(user, 'reorder', type, id, { no: cur.no });
+    return { ok: true };
   });
 }
 
@@ -803,7 +820,7 @@ DOCS.external_advance = {
 DOCS.payroll = {
   locked: (cur) => cur.status === 'posted' && !cur.reopened,
   relock: async (id) => { await run('UPDATE payroll_runs SET reopened=0 WHERE id=?', id); },
-  table: 'payroll_runs', lines: 'payroll_lines', fk: 'run_id', seq: 'payroll',
+  table: 'payroll_runs', lines: 'payroll_lines', fk: 'run_id', seq: 'payroll', lineOrder: 'seq, id',   // ترتيب المستخدم؛ أي حفظ بيعيد إدخال البنود بترتيب الشاشة
   cols: ['month', 'date', 'notes'], lineCols: ['employee_id', 'base', 'additions_days', 'additions', 'deductions_days', 'deductions', 'other_additions', 'other_deductions', 'ext_advance', 'net', 'cost_class', 'notes'],
   blank: (l) => !l.employee_id,
   async enrich(h) {
