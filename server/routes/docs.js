@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run, val, AppError, r2 } from '../db.js';
-import { requestPending, ensureStartJob, extBalance, DOCS, saveDoc, voidDoc, restoreDoc, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
+import { requestPending, ensureStartJob, extBalance, DOCS, saveDoc, voidDoc, restoreDoc, reorderLines, getDoc, invoiceOpenAmount, VOUCHER_KINDS } from '../lib/docs.js';
 import { stockOf } from '../lib/stock.js';
 import { nextNo, peekNo, audit, acc } from '../lib/core.js';
 import { can, need, canModule, maskEmployees } from '../lib/perms.js';
@@ -197,6 +197,7 @@ export async function docRouter() {
   });
   await r.post('/:type/:id/void', async (req, res) => { known(req.params.type); const id = Number(req.params.id); allow(req, req.params.type, await kindOf(req.params.type, id), 'void'); res.json(await voidDoc(req.params.type, id, req.user)); });
   await r.post('/:type/:id/restore', async (req, res) => { known(req.params.type); const id = Number(req.params.id); allow(req, req.params.type, await kindOf(req.params.type, id), 'void'); res.json(await restoreDoc(req.params.type, id, req.user)); });
+  await r.post('/:type/:id/order', async (req, res) => { known(req.params.type); const id = Number(req.params.id); allow(req, req.params.type, await kindOf(req.params.type, id), 'edit'); res.json(await reorderLines(req.params.type, id, req.body?.line_ids, req.user)); });
   await r.post('/:type/:id/reopen', async (req, res) => {
     known(req.params.type); const id = Number(req.params.id);
     const type = req.params.type; const D = DOCS[type];

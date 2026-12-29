@@ -791,3 +791,5 @@ CREATE TABLE IF NOT EXISTS contracts (
   project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id),
   status TEXT, contract_no TEXT, contract_date TEXT, notes TEXT
 );
+
+ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS seq INTEGER NOT NULL DEFAULT 0;   -- ترتيب المستخدم للصفوف (شاشة + طباعة)؛ 0 = ترتيب الإدخال

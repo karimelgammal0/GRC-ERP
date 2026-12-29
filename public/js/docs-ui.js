@@ -88,12 +88,39 @@ export function docScreen(cfg) {
       };
 
       const refreshComputed = () => calcCells.forEach(({ td, c, l }) => { const v = c.calc(l, ctx); td.textContent = c.fmt ? c.fmt(v) : (v ?? ''); td.className = 'ro' + (v < 0 ? ' neg' : ''); });
+      // حفظ ترتيب المستند المقفول: طلب واحد في المرة، ولو الترتيب اتغير أثناء الحفظ بيتبعت آخر ترتيب
+      let ordBusy = false, ordAgain = false;
+      const saveOrder = guard(async () => {
+        if (ordBusy) { ordAgain = true; return; }
+        ordBusy = true;
+        try { do { ordAgain = false; await POST(`/doc/${cfg.type}/${id}/order`, { line_ids: st.lines.map((l) => l.id) }); } while (ordAgain); toast('تم حفظ الترتيب'); }
+        finally { ordBusy = false; }
+      });
       const drawLines = () => {
         if (!hasLines) { linesHost.replaceChildren(); return; }
         calcCells = []; const cols = typeof E.lines.cols === 'function' ? E.lines.cols(ctx) : E.lines.cols;
-        // ترتيب يدوي: ▲/▼ جنب كل سطر (لو E.lines.movable) — الترتيب بيتحفظ مع الكشف
-        const moveLine = (i, d) => { const j = i + d; if (j < 0 || j >= st.lines.length) return; [st.lines[i], st.lines[j]] = [st.lines[j], st.lines[i]]; st.sort = null; drawLines(); updateTotals(); };
         const tb = h('tbody');
+        // ترتيب يدوي (لو E.lines.movable): سحب من ⠿ أو ▲/▼. المستند المفتوح بيتحفظ ترتيبه مع الحفظ، والمعتمد المقفول ترتيبه بيتحفظ فوراً (الترتيب مابيغيّرش أي قيمة)
+        const movable = E.lines.movable && !voided && !noEdit;
+        const setOrder = (arr) => { st.lines = arr; st.sort = null; drawLines(); updateTotals(); if (locked) saveOrder(); };
+        const moveLine = (i, d) => { const j = i + d; if (j < 0 || j >= st.lines.length) return; const a = [...st.lines]; [a[i], a[j]] = [a[j], a[i]]; setOrder(a); };
+        const dragLine = (ev, tr, i) => {
+          if (ev.button) return;
+          ev.preventDefault(); const rows0 = [...tb.children]; let y = ev.clientY, raf = 0; tr.classList.add('dragging');
+          // بنحرّك الصفوف التانية حوالين الصف المسحوب (مش هو) عشان اللمس على الموبايل مايتقطعش
+          const place = () => {
+            for (let n = tr.nextElementSibling; n; n = tr.nextElementSibling) { const b = n.getBoundingClientRect(); if (y <= b.top + b.height / 2) break; tb.insertBefore(n, tr); }
+            for (let p = tr.previousElementSibling; p; p = tr.previousElementSibling) { const b = p.getBoundingClientRect(); if (y >= b.top + b.height / 2) break; tb.insertBefore(p, tr.nextSibling); }
+          };
+          const tick = () => { const v = y < 70 ? -12 : y > window.innerHeight - 70 ? 12 : 0; if (v) { window.scrollBy(0, v); place(); } raf = requestAnimationFrame(tick); };
+          const move = (e) => { if (e.pointerId !== ev.pointerId) return; y = e.clientY; place(); };
+          const end = (e) => {
+            if (e.pointerId !== ev.pointerId) return;
+            cancelAnimationFrame(raf); ['pointermove', 'pointerup', 'pointercancel'].forEach((t) => document.removeEventListener(t, t === 'pointermove' ? move : end)); tr.classList.remove('dragging');
+            const now = [...tb.children]; if (e.type === 'pointercancel' || now.indexOf(tr) === i) drawLines(); else setOrder(now.map((x) => st.lines[rows0.indexOf(x)]));
+          };
+          document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end); raf = requestAnimationFrame(tick);
+        };
         // تجميع الأسطر: لو E.lines.groupKey متحدد، الأعمدة اللي عليها merge بتتدمج على أسطر نفس المجموعة (rowspan) وبتتعرض مرة واحدة
         const gk = E.lines.groupKey; let serial = 0, gIdx = 0;
         st.lines.forEach((l, i) => {
@@ -103,7 +130,10 @@ export function docScreen(cfg) {
           if (first) serial++;
           if (first) gIdx++;
           const multi = span > 1 || (key && i > 0 && gk(st.lines[i - 1]) === key);
-          const tr = h('tr' + (gk ? `.grp-${gIdx % 2 ? 'a' : 'b'}${first ? '.grp-first' : '.grp-cont'}${multi ? '.grp-multi' : ''}` : ''), cols.map((c) => {
+          const tr = h('tr' + (gk ? `.grp-${gIdx % 2 ? 'a' : 'b'}${first ? '.grp-first' : '.grp-cont'}${multi ? '.grp-multi' : ''}` : ''), !movable ? null : h('td.mv',
+            h('span.grip', { title: 'اسحب لترتيب الصف', onpointerdown: (ev) => dragLine(ev, tr, i) }, '⠿'), h('b', i + 1),
+            h('button.btn.sm', { title: 'تحريك لأعلى', disabled: i === 0, onclick: () => moveLine(i, -1) }, '▲'), h('button.btn.sm', { title: 'تحريك لأسفل', disabled: i === st.lines.length - 1, onclick: () => moveLine(i, 1) }, '▼')),
+          cols.map((c) => {
             if (c.merge && !first) return null;
             const td = h('td', { style: c.w || c.minW ? { ...(c.w ? { width: c.w } : {}), ...(c.minW ? { minWidth: c.minW } : {}) } : null });
             if (c.merge && span > 1) td.rowSpan = span;
@@ -112,8 +142,7 @@ export function docScreen(cfg) {
             if (c.render) { td.append(c.render(l, ctx, readonly)); return td; }
             const inp = fieldInput({ ...c, blankIfEmpty: true, filter: c.filter ? (x) => c.filter(x, l, ctx) : undefined, readonly: c.readonly || readonly, combo: c.combo ?? (c.t === 'fk' && c.ref === 'materials'), onChange: (v) => { l[c.k] = v; c.onChange?.(v, l, ctx); E.onLine?.(i, c.k, v, ctx); refreshComputed(); updateTotals(); } }, l[c.k]);
             td.append(inp); return td;
-          }), readonly || !E.lines.movable ? null : h('td.mv', { style: { whiteSpace: 'nowrap' } },
-            h('button.btn.sm', { title: 'تحريك لأعلى', disabled: i === 0, onclick: () => moveLine(i, -1) }, '▲'), h('button.btn.sm', { title: 'تحريك لأسفل', disabled: i === st.lines.length - 1, onclick: () => moveLine(i, 1) }, '▼')),
+          }),
           readonly || E.lines.fixed ? null : h('td', h('button.del', { title: 'حذف البند', onclick: () => { E.lines.onDelete?.(l, i, ctx); st.lines.splice(i, 1); if (!st.lines.length) st.lines.push(E.lines.blank?.() || {}); drawLines(); updateTotals(); } }, '×')));
           tb.append(tr);
         });
@@ -126,9 +155,9 @@ export function docScreen(cfg) {
           st.lines = groups.sort(cmp).flat(); drawLines(); updateTotals();
         };
         const sortable = (c) => E.lines.sortable && c.l && !c.serial && (!c.render || c.sortVal);
-        const tbl = h('table.lines' + (E.lines.center ? '.ctr' : ''), h('thead', h('tr', cols.map((c) => (sortable(c)
+        const tbl = h('table.lines' + (E.lines.center ? '.ctr' : ''), h('thead', h('tr', !movable ? null : h('th', 'ترتيب'), cols.map((c) => (sortable(c)
           ? h('th.sortable', { title: 'اضغط للترتيب', onclick: () => sortBy(c) }, c.l, st.sort?.c === c.l ? (st.sort.dir === 1 ? ' ▲' : ' ▼') : '')
-          : h('th', c.l))), readonly || !E.lines.movable ? null : h('th', 'ترتيب'), readonly || E.lines.fixed ? null : h('th'))), tb);
+          : h('th', c.l))), readonly || E.lines.fixed ? null : h('th'))), tb);
         linesHost.replaceChildren(E.lines.scrollX ? h('div.lines-scroll', tbl) : tbl,
           readonly || E.lines.fixed ? null : h('div.actions', h('button.btn.sm', { onclick: () => { st.lines.push(E.lines.blank?.() || {}); drawLines(); } }, E.lines.addLabel || '＋ بند'),
             ...(E.tools || []).map((t) => h('button.btn.sm', { onclick: guard(async () => { await t.run(ctx); }) }, t.label))));
