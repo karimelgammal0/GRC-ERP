@@ -356,7 +356,7 @@ DOCS.delivery_note = {
     await deleteJournals('delivery', cur.id);
     await removeMoves('delivery', cur.id);
   },
-  async enrich(h) { h.start_job = await noteStartJob(h.id); h.approvals = await all('SELECT job_name, user_name, at FROM delivery_note_approvals WHERE note_id=? ORDER BY id', h.id); h.pending = await notePending(h.id); h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id); },
+  async enrich(h) { h.start_job = await noteStartJob(h.id); h.approvals = await all('SELECT a.job_name, COALESCE(u.name, a.user_name) user_name, a.at FROM delivery_note_approvals a LEFT JOIN users u ON u.id=a.user_id WHERE a.note_id=? ORDER BY a.id', h.id); h.pending = await notePending(h.id); h.project_name = await val('SELECT name FROM projects WHERE id=?', h.project_id); h.client_name = await val('SELECT name FROM clients WHERE id=?', h.client_id); },
 };
 /** رصيد المنتج التام المتاح للتسليم لبنود مشروع (بتاريخ معيّن) */
 export async function fgAvailability(projectId, date = null) {
