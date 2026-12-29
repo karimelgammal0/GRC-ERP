@@ -116,10 +116,10 @@ export async function systemRouter() {
   r.get('/meta', async (req, res) => res.json({
     masters: MASTERS, modules: MODULES, catalog: CATALOG, cost_class: COST_CLASS, voucher_kinds: VOUCHER_KINDS, acc_keys: ACC_KEYS,
     settings: await allSettings(), opening_locked: await openingLocked(),
-    // أسماء أصحاب كل وظيفة في كل موديول (للتوقيعات في الطباعة): { module: { job: [names] } }
+    // أسماء أصحاب كل وظيفة في كل موديول (للتوقيعات في الطباعة) من حقل «الاسم» في حساب المستخدم: { module: { job: [names] } }
     // ترتيب وظائف كل موديول = ترتيب خانات التوقيع في الطباعة (موديول بدون وظائف = مفيش توقيعات)
     jobs_order: await (async () => { const o = Object.fromEntries(CATALOG.filter((m) => !['settings', 'reports'].includes(m.id)).map((m) => [m.id, []])); for (const j of await all('SELECT module, name FROM module_jobs ORDER BY seq, id')) (o[j.module] ||= []).push(j.name); return o; })(),
-    signers: (await all(`SELECT m.module, m.name job, COALESCE(e.name, u.name) name FROM user_jobs uj JOIN module_jobs m ON m.id=uj.job_id JOIN users u ON u.id=uj.user_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.active=1 ORDER BY u.id`)).reduce((o, x) => { ((o[x.module] ||= {})[x.job] ||= []).push(x.name); return o; }, {}),
+    signers: (await all(`SELECT m.module, m.name job, u.name FROM user_jobs uj JOIN module_jobs m ON m.id=uj.job_id JOIN users u ON u.id=uj.user_id WHERE u.active=1 ORDER BY u.id`)).reduce((o, x) => { ((o[x.module] ||= {})[x.job] ||= []).push(x.name); return o; }, {}),
   }));
   r.get('/lookups', async (req, res) => {
     // بالتوازي: ~25 استعلام ورا بعض كانوا بيضربوا زمن الذهاب والإياب لقاعدة البيانات في كل مرة

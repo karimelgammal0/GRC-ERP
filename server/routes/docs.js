@@ -156,7 +156,7 @@ export async function docRouter() {
     const next = (await requestPending(id))[0];
     if (!next) throw new AppError('الطلب معتمد بالكامل');
     if (!await holds(req.user, next)) throw new AppError(`الخطوة التالية «${next}» — الاعتماد لصاحب الوظيفة دي فقط`, 403);
-    const nm = await val('SELECT COALESCE(e.name, u.name) FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=?', req.user.id);
+    const nm = await val('SELECT name FROM users WHERE id=?', req.user.id);
     await run(`INSERT INTO purchase_request_approvals(request_id, job_name, user_id, user_name, at) VALUES(?,?,?,?, to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI'))`, id, next, req.user.id, nm);
     await audit(req.user, 'approve', 'purchase_request', id, { no: cur.no, step: next }); res.json({ ok: true });
   });
@@ -177,7 +177,7 @@ export async function docRouter() {
     const next = (await notePending(id))[0];
     if (!next) throw new AppError('الإذن معتمد بالكامل');
     if (!await holdsSales(req.user, next)) throw new AppError(`الخطوة التالية «${next}» — الاعتماد لصاحب الوظيفة دي فقط`, 403);
-    const nm = await val('SELECT COALESCE(e.name, u.name) FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=?', req.user.id);
+    const nm = await val('SELECT name FROM users WHERE id=?', req.user.id);
     await run(`INSERT INTO delivery_note_approvals(note_id, job_name, user_id, user_name, at) VALUES(?,?,?,?, to_char(now() AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD HH24:MI'))`, id, next, req.user.id, nm);
     await audit(req.user, 'approve', 'delivery_note', id, { no: cur.no, step: next }); res.json({ ok: true });
   });

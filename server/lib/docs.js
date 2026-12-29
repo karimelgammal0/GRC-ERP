@@ -47,7 +47,7 @@ export async function getDoc(type, id) {
   const h = await get(`SELECT * FROM ${D.table} WHERE id=?`, id);
   if (!h) return null;
   if (D.lines) h.lines = await all(`SELECT * FROM ${D.lines} WHERE ${D.fk}=? ORDER BY id`, id);
-  h.created_by_name = h.created_by ? await val('SELECT COALESCE(e.name, u.name) FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=?', h.created_by) : null;
+  h.created_by_name = h.created_by ? await val('SELECT name FROM users WHERE id=?', h.created_by) : null;
   await D.enrich?.(h);
   return h;
 }
@@ -125,7 +125,9 @@ DOCS.purchase_request = {
   cols: ['date', 'requested_by_id', 'supplier_id', 'project_id', 'needed_date', 'notes'], lineCols: ['material_id', 'qty', 'notes'],
   blank: (l) => !l.material_id,
   async post(doc) { await ensureStartJob(doc.id); },   // عند الإنشاء: وظيفة المنشئ = نقطة بداية السلسلة
-  async enrich(h) { h.start_job = await ensureStartJob(h.id); h.approvals = await all('SELECT job_name, user_name, at FROM purchase_request_approvals WHERE request_id=? ORDER BY id', h.id); h.pending = await requestPending(h.id); },
+  async enrich(h) { h.start_job = await ensureStartJob(h.id); h.approvals = await all('SELECT a.job_name, COALESCE(u.name, a.user_name) user_name, a.at FROM purchase_request_approvals a LEFT JOIN users u ON u.id=a.user_id WHERE a.request_id=? ORDER BY a.id', h.id);
+    // توقيع مقدم الطلب: «الاسم» من حساب المستخدم المربوط بالموظف ده (المنشئ أولاً)؛ لو الموظف مالوش حساب بيفضل اسمه كموظف
+    h.requester_sign = h.requested_by_id ? await val('SELECT name FROM users WHERE employee_id=? ORDER BY (id=?) DESC, active DESC, id LIMIT 1', h.requested_by_id, h.created_by || 0) ?? null : null; h.pending = await requestPending(h.id); },
   async validate(p, lines) { if (p.supplier_id) await must('suppliers', p.supplier_id, 'المورد'); else p.supplier_id = null; for (const l of lines) { await must('materials', l.material_id, 'الصنف'); posQty(l); } },
   async unpost(cur) {
     if (await val('SELECT COUNT(*) FROM purchase_request_lines WHERE request_id=? AND ordered_qty>0', cur.id))

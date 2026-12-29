@@ -243,7 +243,7 @@ function permEditor(initial) {
 export async function usersPage(root) {
   const users = await GET('/users'); const modName = (id) => META.catalog.find((m) => m.id === id)?.title || id;
   const open = (u) => {
-    const fg = formGrid([{ k: 'username', l: 'اسم المستخدم', t: 'text', readonly: !!u, req: 1 }, { k: 'name', l: 'الاسم', t: 'text', req: 1 }, { k: 'employee_id', l: 'الموظف (اسمه بيظهر في التوقيعات والطباعة)', t: 'fk', ref: 'employees', combo: true }, { k: 'password', l: u ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور', t: 'password' },
+    const fg = formGrid([{ k: 'username', l: 'اسم المستخدم', t: 'text', readonly: !!u, req: 1 }, { k: 'name', l: 'الاسم (بيظهر في التوقيعات والطباعة)', t: 'text', req: 1 }, { k: 'employee_id', l: 'الموظف', t: 'fk', ref: 'employees', combo: true }, { k: 'password', l: u ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور', t: 'password' },
       { k: 'role', l: 'الدور', t: 'select', options: [['user', 'مستخدم (حسب الصلاحيات)'], ['admin', 'مدير (كل الصلاحيات)']], onChange: (v) => { pe.el.style.display = pe.bar.style.display = v === 'admin' ? 'none' : ''; } }], u || {}, 2);
     const pe = permEditor(u?.perms);
     modal({ title: u ? `تعديل ${u.name}` : 'مستخدم جديد', wide: true, body: h('div', fg.el, h('h4', { style: { margin: '14px 0 4px' } }, 'الصلاحيات (صفحة ← زرار)'),

@@ -454,7 +454,7 @@ ALTER TABLE stock_issues ADD COLUMN IF NOT EXISTS received_by_id INTEGER REFEREN
 -- أذون الصرف/التحويل المعتمدة بتتقفل؛ reopened=1 معناها اتفتحت بصلاحية للتعديل مرة واحدة
 ALTER TABLE stock_issues ADD COLUMN IF NOT EXISTS reopened INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS shortcuts TEXT;
--- الموظف المرتبط بالمستخدم: اسمه (مش اسم المستخدم) هو اللي بيظهر في التوقيعات وطباعة المستندات
+-- الموظف المرتبط بالمستخدم (التوقيعات وطباعة المستندات بتاخد «الاسم» users.name، مش اسم الموظف ولا اسم المستخدم)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id INTEGER REFERENCES employees(id);
 -- وظائف كل موديول (بتظهر في خانات التوقيع بالطباعة) وتخصيصها على المستخدمين
 CREATE TABLE IF NOT EXISTS module_jobs (
